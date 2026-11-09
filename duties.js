@@ -263,9 +263,9 @@ function jobCard(j,id){const T=x=>esc(tr(x[0],x[1]));const o=ORG_BY.get(id);
     <div class="dt-jf"><span>${esc(tr('موقع العمل','Location'))}</span><b>${esc(tr(j.location,j.locationEn))}</b></div>
     ${holder?`<div class="dt-jf"><span>${esc(tr('شاغل الوظيفة','Job holder'))}</span><b>${esc(holder)}</b>${same?`<small class="ok">✓ ${esc(tr('مطابق للهيكل','matches the structure'))}</small>`:''}</div>`:''}</div>
    <div class="dt-job-grid">
-    <div><h4>${esc(tr('التقسيمات التابعة للمكتب','Office structure'))}</h4><ul class="dt-tl">${j.structure.map(s=>`<li><span class="tag">${esc(tr(s[0],s[2]))}</span>${esc(tr(s[1],s[3]))}</li>`).join('')}</ul></div>
-    <div><h4>${esc(tr('المسؤولية الإشرافية','Supervises'))}</h4><ul>${li(j.supervises)}</ul></div>
-    <div><h4>${esc(tr('متطلبات إشغال الوظيفة','Requirements'))}</h4><dl><dt>${esc(tr('المؤهل العلمي','Qualification'))}</dt><dd>${T(j.qualification)}</dd><dt>${esc(tr('الخبرة','Experience'))}</dt><dd>${T(j.experience)}</dd><dt>${esc(tr('التدريب','Training'))}</dt><dd><ul>${li(j.training)}</ul></dd></dl></div>
+    ${(j.structure||[]).length?`<div><h4>${esc(tr('التقسيمات التابعة للمكتب','Office structure'))}</h4><ul class="dt-tl">${j.structure.map(s=>`<li><span class="tag">${esc(tr(s[0],s[2]))}</span>${esc(tr(s[1],s[3]))}</li>`).join('')}</ul></div>`:''}
+    <div><h4>${esc(tr('المسؤولية الإشرافية','Supervises'))}</h4>${(j.supervises||[]).length?`<ul>${li(j.supervises)}</ul>`:`<p class="muted">${esc(tr('لا توجد','None'))}</p>`}</div>
+    <div><h4>${esc(tr('متطلبات إشغال الوظيفة','Requirements'))}</h4><dl><dt>${esc(tr('المؤهل العلمي','Qualification'))}</dt><dd>${T(j.qualification)}</dd><dt>${esc(tr('الخبرة','Experience'))}</dt><dd>${T(j.experience)}${(j.experienceAreas||[]).length?`<ul>${li(j.experienceAreas)}</ul>`:''}</dd><dt>${esc(tr('التدريب','Training'))}</dt><dd><ul>${li(j.training)}</ul></dd></dl></div>
     <div><h4>${esc(tr('المهارات والقدرات','Skills'))}</h4><div class="dt-sk"><span>${esc(tr('فنية','Technical'))}</span>${j.skills.tech.map(x=>`<i>${T(x)}</i>`).join('')}</div><div class="dt-sk"><span>${esc(tr('إدارية','Managerial'))}</span>${j.skills.admin.map(x=>`<i>${T(x)}</i>`).join('')}</div><div class="dt-sk"><span>${esc(tr('شخصية','Personal'))}</span>${j.skills.personal.map(x=>`<i>${T(x)}</i>`).join('')}</div></div>
     <div><h4>${esc(tr('اتصالات العمل','Work contacts'))}</h4>${j.contacts.internal.map(c=>`<p><b>${esc(tr('داخلية','Internal'))}:</b> ${esc(tr(c[0],c[3]))}<br><small class="muted">${esc(tr(c[1],c[4]))} · ${esc(tr(c[2],c[5]))}</small></p>`).join('')}<p><b>${esc(tr('خارجية','External'))}:</b> ${esc(tr(j.contacts.external,j.contacts.externalEn))}</p></div>
     <div><h4>${esc(tr('بيئة العمل','Work environment'))}</h4><p>${T(j.environment)}</p></div></div>
@@ -514,7 +514,7 @@ ${m.src?`<div class="src">${T('المصدر','Source')}: <b>${esc(srcLabel(m.src
 ${m.purpose?`<section class="du"><h3>${T('الغرض من الوظيفة','Job purpose')}</h3><ol>${m.purpose.map(p=>`<li><b></b><span>${T(p[0],p[1])}</span></li>`).join('')}</ol></section>`:''}
 ${sec(id,false)}${orgAll(id).filter(x=>dutiesOf(x.id).length).map(x=>sec(x.id,true)).join('')}
 ${j?`<h3 style="font-size:14px;margin:14px 0 8px">${T('بطاقة الوصف الوظيفي','Job description')}</h3><div class="job"><div><h4>${T('مسمى الوظيفة','Job title')}</h4>${T(j.title,j.titleEn)}<br>${T('الفئة','Grade')}: ${esc(j.grade)} · ${T('المسؤول المباشر','Reports to')}: ${T(j.reportsTo,j.reportsToEn)}</div>
-<div><h4>${T('المسؤولية الإشرافية','Supervises')}</h4><ul>${j.supervises.map(x=>`<li>${T(x[0],x[1])}</li>`).join('')}</ul></div>
+<div><h4>${T('المسؤولية الإشرافية','Supervises')}</h4>${(j.supervises||[]).length?`<ul>${j.supervises.map(x=>`<li>${T(x[0],x[1])}</li>`).join('')}</ul>`:T('لا توجد','None')}</div>
 <div><h4>${T('متطلبات الإشغال','Requirements')}</h4>${T(j.qualification[0],j.qualification[1])} · ${T(j.experience[0],j.experience[1])}<ul>${j.training.map(x=>`<li>${T(x[0],x[1])}</li>`).join('')}</ul></div>
 <div><h4>${T('المهارات','Skills')}</h4>${[...j.skills.tech,...j.skills.admin,...j.skills.personal].map(x=>T(x[0],x[1])).join(' · ')}</div></div>`:''}
 <div class="sig"><div>${T('شاغل الوظيفة','Job holder')}</div><div>${T('المسؤول المباشر','Direct manager')}</div><div>${T('إدارة الموارد البشرية','Human Resources')}</div></div>
