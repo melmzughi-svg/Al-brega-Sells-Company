@@ -32,7 +32,7 @@ function colRef(c,filters=[],order=null,lim=0){return {path:c,
   where:(f,op,v)=>colRef(c,filters.concat([[f,op,v]]),order,lim),
   orderBy:(f,dir)=>colRef(c,filters,[f,dir||'asc'],lim),
   limit:n=>colRef(c,filters,order,n),
-  get:async()=>query(c,filters,order,lim),
+  get:async()=>{const f=F.fail&&F.fail[c];if(f&&f.col&&f.n>0){f.n--;log.push(['get-fail',c,'*',f.code]);throw Object.assign(new Error(f.code),{code:f.code})}return query(c,filters,order,lim)},
   onSnapshot:(cb,err)=>{const l={col:c,fire:()=>cb(query(c,filters,order,lim))};LIS.push(l);setTimeout(l.fire,0);return()=>{const i=LIS.indexOf(l);if(i>=0)LIS.splice(i,1)}}}}
 const FS={collection:colRef,doc:p=>{const [c,id]=p.split('/');return docRef(c,id)},enablePersistence:async()=>{},waitForPendingWrites:()=>new Promise(r=>{const t=()=>HANG.length?setTimeout(t,50):r();t()}),
   batch:()=>{const ops=[];return {set:(r,d,o)=>ops.push(()=>r.set(d,o)),update:(r,d)=>ops.push(()=>r.update(d)),delete:r=>ops.push(()=>r.delete()),commit:async()=>{for(const o of ops)await o()}}}};

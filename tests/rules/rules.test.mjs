@@ -3,7 +3,7 @@ import fs from 'fs';
 import firebase from 'firebase/compat/app';
 import 'firebase/compat/firestore';
 const env=await initializeTestEnvironment({projectId:'demo-brega',firestore:{rules:fs.readFileSync(new URL('../../firestore.rules',import.meta.url),'utf8'),host:'127.0.0.1',port:8085}});
-const roles={'admin@b.ly':{role:'admin'},'ca@b.ly':{role:'editor',unit:'ca'},'cav@b.ly':{role:'viewer',unit:'ca'},'admin2@b.ly':{role:'admin',name:'x'},'gm@b.ly':{role:'editor',unit:'gm'},'w@b.ly':{role:'editor',unit:'w'},'w2@b.ly':{role:'editor',unit:'w'},'e@b.ly':{role:'editor',unit:'e'},'wv@b.ly':{role:'viewer',unit:'w'},'board@b.ly':{role:'viewer',unit:'board'},'nounit@b.ly':{role:'editor'},'unv@b.ly':{role:'admin'},'m@b.ly':{role:'viewer'}};
+const roles={'admin@b.ly':{role:'admin'},'ca@b.ly':{role:'editor',unit:'ca'},'cav@b.ly':{role:'viewer',unit:'ca'},'admin2@b.ly':{role:'admin',name:'x'},'gm@b.ly':{role:'editor',unit:'gm'},'w@b.ly':{role:'editor',unit:'w'},'w2@b.ly':{role:'editor',unit:'w'},'e@b.ly':{role:'editor',unit:'e'},'wv@b.ly':{role:'viewer',unit:'w'},'board@b.ly':{role:'viewer',unit:'board'},'nounit@b.ly':{role:'editor'},'unv@b.ly':{role:'admin'},'m@b.ly':{role:'viewer'},'an@b.ly':{role:'editor',unit:'gm-rep-a'},'anv@b.ly':{role:'viewer',unit:'gm-rep-a'},'rep@b.ly':{role:'editor',unit:'gm-rep'}};
 await env.withSecurityRulesDisabled(async c=>{const db=c.firestore();for(const[k,v]of Object.entries(roles))await db.doc('roles/'+k).set(v);
  const base={title:'x',status:'new',progress:0,log:[{a:1}],createdBy:'gm@b.ly',fromUnit:'gm',toUnit:'w'};
  await db.doc('assignments/A1').set(base);await db.doc('assignments/A2').set({...base,toUnit:'e'});await db.doc('assignments/A3').set({...base,fromUnit:'w',toUnit:'w',createdBy:'w@b.ly'});
@@ -284,6 +284,36 @@ await T('editor writes access-review denied',W.doc('config/access-review').set({
   await T(col+': saved batch cannot be edited',CA.doc(col+'/B1').update({rows:999}),0);
   await T(col+': ca viewer cannot delete',CAV.doc(col+'/B1').delete(),0);
   await T(col+': ca editor deletes a file',CA.doc(col+'/B1_p0').delete(),1);}
+ // --- fuel needs analysis (Data & Quantities Analysis Unit): entities, settings and supply balances
+ {const AN=as('an@b.ly'),ANV=as('anv@b.ly'),REP=as('rep@b.ly');
+  const fe=(o)=>Object.assign({kind:'entity',name:'جهة',sector:'gov',region:'طرابلس',product:'diesel',period:'2026-11',request:60000,docs:true,lines:[{k:'veh',cat:'car',n:40,a:3000,rate:15}],notes:'',status:'draft',ref:'',contact:'',createdBy:'an@b.ly',updatedBy:'an@b.ly',by:'AN',at:'2026-11-09T00:00:00Z'},o);
+  await T('fuel: unit editor saves an entity',AN.doc('fuel_needs/e_abc123').set(fe()),1);
+  await T('fuel: unit editor updates it',AN.doc('fuel_needs/e_abc123').set(fe({request:50000})),1);
+  await T('fuel: section editor saves',REP.doc('fuel_needs/e_rep1').set(fe({createdBy:'rep@b.ly',updatedBy:'rep@b.ly'})),1);
+  await T('fuel: gm editor saves',G.doc('fuel_needs/e_gm1').set(fe({createdBy:'gm@b.ly',updatedBy:'gm@b.ly'})),1);
+  await T('fuel: unit viewer reads',ANV.doc('fuel_needs/e_abc123').get(),1);
+  await T('fuel: other department reads',W.collection('fuel_needs').get(),1);
+  await T('fuel: board reads',B.doc('fuel_needs/e_abc123').get(),1);
+  await T('fuel: unit viewer cannot write',ANV.doc('fuel_needs/e_v1').set(fe({createdBy:'anv@b.ly',updatedBy:'anv@b.ly'})),0);
+  await T('fuel: other department editor cannot write',W.doc('fuel_needs/e_w1').set(fe({createdBy:'w@b.ly',updatedBy:'w@b.ly'})),0);
+  await T('fuel: ca editor cannot write',CA.doc('fuel_needs/e_ca1').set(fe({createdBy:'ca@b.ly',updatedBy:'ca@b.ly'})),0);
+  await T('fuel: must be signed by the writer',AN.doc('fuel_needs/e_s1').set(fe({updatedBy:'gm@b.ly'})),0);
+  await T('fuel: extra field denied',AN.doc('fuel_needs/e_x1').set(fe({secret:1})),0);
+  await T('fuel: bad period denied',AN.doc('fuel_needs/e_p1').set(fe({period:'نوفمبر'})),0);
+  await T('fuel: empty name denied',AN.doc('fuel_needs/e_n1').set(fe({name:''})),0);
+  await T('fuel: request must be a number',AN.doc('fuel_needs/e_r1').set(fe({request:'60000'})),0);
+  await T('fuel: bad id denied',AN.doc('fuel_needs/entity-1').set(fe()),0);
+  const fs=(o)=>Object.assign({kind:'settings',margin:10,matchPct:5,auditPct:15,lossPct:0.3,varPct:0.5,daysCover:90,fleetCap:100,rates:{car:10,truck:35},price:{diesel:800},updatedBy:'an@b.ly',by:'AN',at:'2026-11-09T00:00:00Z'},o);
+  await T('fuel: unit editor saves settings',AN.doc('fuel_needs/settings').set(fs()),1);
+  await T('fuel: margin above 100 denied',AN.doc('fuel_needs/settings').set(fs({margin:150})),0);
+  await T('fuel: settings extra field denied',AN.doc('fuel_needs/settings').set(fs({x:1})),0);
+  await T('fuel: viewer cannot change settings',ANV.doc('fuel_needs/settings').set(fs({updatedBy:'anv@b.ly'})),0);
+  const fsup=(o)=>Object.assign({kind:'supply',m:'2026-11',product:'diesel',refinery:100000,imports:400000,exports:0,bunkers:5000,stock0:50000,stock1:60000,price:800,note:'',updatedBy:'an@b.ly',by:'AN',at:'2026-11-09T00:00:00Z'},o);
+  await T('fuel: unit editor saves a supply balance',AN.doc('fuel_needs/supply_2026-11_diesel').set(fsup()),1);
+  await T('fuel: supply id must match month and product',AN.doc('fuel_needs/supply_2026-11_diesel').set(fsup({m:'2026-10'})),0);
+  await T('fuel: supply quantities must be numbers',AN.doc('fuel_needs/supply_2026-12_diesel').set(fsup({m:'2026-12',imports:'x'})),0);
+  await T('fuel: unit viewer cannot delete',ANV.doc('fuel_needs/e_abc123').delete(),0);
+  await T('fuel: unit editor deletes',AN.doc('fuel_needs/e_abc123').delete(),1);}
  // --- profit margin: one prices document, financial data for ca / gm / board / admin
  {const mp=(o)=>Object.assign({products:[{p:'44347',pn:'ديزل',u:'م³',h:[{from:'2026-01-01',cost:120,loc:150,fx:40}]}],rates:[{from:'2026-01-01',rate:4.8}],cur:'USD',target:15,min:5,foreign:['120000'],updatedBy:'ca@b.ly',by:'CA',at:'2026-11-05T00:00:00Z'},o);
   await T('margin: ca editor saves prices',CA.doc('margin/prices').set(mp()),1);
