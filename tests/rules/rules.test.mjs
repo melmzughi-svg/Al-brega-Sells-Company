@@ -36,6 +36,21 @@ await T('admin cannot delete self',A.doc('roles/admin@b.ly').delete(),0);
 await T('admin may edit own name keeping admin',A.doc('roles/admin@b.ly').set({role:'admin',name:'me'}),1);
 await T('admin demotes another admin',A.doc('roles/admin2@b.ly').set({role:'viewer',name:'x'}),1);
 await T('admin sets unit by merge',A.doc('roles/m@b.ly').set({unit:'e'},{merge:true}),1);
+// --- ready-made authorization slots: admin only, fixed ids slot-01 … slot-20, grant nothing by themselves
+const SL=(n,o)=>Object.assign({n,name:'',email:'',role:'editor',unit:'',by:'admin@b.ly',updatedAt:'2026-11-09T00:00:00Z'},o||{});
+await T('admin creates slot-01',A.doc('role_slots/slot-01').set(SL(1)),1);
+await T('admin creates slot-20 with e-mail',A.doc('role_slots/slot-20').set(SL(20,{email:'later@b.ly',name:'n',unit:'w',role:'viewer'})),1);
+await T('admin reads slots',A.collection('role_slots').get(),1);
+await T('slot id must match n',A.doc('role_slots/slot-02').set(SL(3)),0);
+await T('slot-21 denied',A.doc('role_slots/slot-21').set(SL(21)),0);
+await T('slot unpadded id denied',A.doc('role_slots/slot-5').set(SL(5)),0);
+await T('slot unknown role denied',A.doc('role_slots/slot-03').set(SL(3,{role:'owner'})),0);
+await T('slot extra field denied',A.doc('role_slots/slot-04').set(Object.assign(SL(4),{active:true})),0);
+await T('slot written in another name denied',A.doc('role_slots/slot-06').set(SL(6,{by:'w@b.ly'})),0);
+await T('editor cannot read slots',W.collection('role_slots').get(),0);
+await T('editor cannot write slot',W.doc('role_slots/slot-07').set(SL(7,{by:'w@b.ly'})),0);
+await T('slot e-mail grants nothing',as('later@b.ly').collection('contracts').get(),0);
+await T('admin deletes slot',A.doc('role_slots/slot-01').delete(),1);
 // --- activity log: append-only, in the writer's own name
 const NOW=()=>firebase.firestore.FieldValue.serverTimestamp();
 await T('editor logs own action',W.collection('log').add({at:NOW(),ts:'t',user:'w@b.ly',name:'n',action:'a',col:'c',id:'i',summary:'s'}),1);

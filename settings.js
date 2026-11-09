@@ -68,11 +68,15 @@ viewSettings=function(){const me=window.__me()||{};const admin=me.role==='admin'
     <div class="field"><label for="u-name">الاسم</label><input id="u-name"></div>
     <div class="field"><label for="u-role">الصلاحية</label><select id="u-role"><option value="editor">محرر</option><option value="viewer">مشاهد</option><option value="admin">مدير النظام</option></select></div>
     <div class="field"><label for="u-unit">الإدارة</label><select id="u-unit"><option value="">— بلا إدارة (لا يرى سجلات ولا تكليفات) —</option>${ROLE_UNITS.map(u=>`<option value="${u}">${esc((ORG_BY.get(u)||{}).title||u)}</option>`).join('')}</select></div>
-    <div style="grid-column:1/-1;display:flex;gap:8px;align-items:center"><button class="btn primary" data-act="save-role">حفظ</button><span id="u-msg" style="font-size:12.5px"></span></div></fieldset></div>
+    <div style="grid-column:1/-1;display:flex;gap:8px;align-items:center"><button class="btn primary" data-act="save-role">حفظ</button><span id="u-msg" style="font-size:12.5px"></span></div></fieldset>
+   <fieldset style="margin-top:14px" id="slots-panel"><legend>تخويلات جاهزة (${SLOT_N} خانة)</legend>
+    <p class="muted" style="grid-column:1/-1;margin:0 0 8px;font-size:13px">خانات محفوظة في Firebase بصلاحية وإدارة محددة مسبقًا. جهّز الاسم والصلاحية والإدارة الآن، وعندما يصلك بريد الزميل اكتبه في خانته ثم اضغط «تفعيل الخانات المكتملة»: تُمنح كل الخانات المكتملة دفعة واحدة بتأكيد هوية واحد. الخانة دون بريد لا تمنح أي صلاحية.</p>
+    <div id="slots-box" class="muted" style="grid-column:1/-1;min-width:0">جارٍ التحميل…</div>
+    <div style="grid-column:1/-1;display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:8px"><button class="btn" data-act="slots-save">حفظ الخانات</button><button class="btn primary" data-act="slots-activate">تفعيل الخانات المكتملة</button><span id="slots-msg" role="status" style="font-size:12.5px"></span></div></fieldset></div>
   <div class="panel"><h3 class="section-title">سجل النشاط <small>آخر 200 عملية</small></h3><div id="log-box" class="muted">جارٍ التحميل…</div></div>`:''}`};
 const ROLE_UNITS=['board','gm','gm-rep','gm-fo','ca','w','e'].filter(u=>ORG_BY.get(u));
 const __as=afterRender.settings;
-afterRender.settings=()=>{__as();const me=window.__me()||{};if(me.role==='admin'){loadRoles();loadLog()}
+afterRender.settings=()=>{__as();const me=window.__me()||{};if(me.role==='admin'){loadRoles();loadLog();loadSlots()}
   const pf=document.getElementById('pw-form');if(pf)pf.addEventListener('submit',changePassword);};
 async function changePassword(e){e.preventDefault();const m=document.getElementById('pw-msg'),b=document.getElementById('pw-save'),n=document.getElementById('pw-new'),c=document.getElementById('pw-conf');const pw=n.value,pw2=c.value;
   const say=(t,ok)=>{m.style.color=ok?'var(--ok)':'var(--crit)';m.textContent=t};
@@ -96,6 +100,68 @@ document.addEventListener('click',async e=>{const a=e.target.closest('[data-act]
     if(em===window.__me().email&&newRole!=='admin'){m.style.color='var(--crit)';m.textContent='لا يمكنك تخفيض صلاحيتك بنفسك حتى لا يُقفل النظام؛ اطلب ذلك من مدير آخر.';return}
     if(!(await window.__reauth('منح الصلاحيات إجراء حساس، أدخل كلمة المرور للمتابعة.'))){m.style.color='var(--crit)';m.textContent='أُلغي الإجراء';return}
     const unit=(document.getElementById('u-unit')||{}).value||'';if(unit&&!ROLE_UNITS.includes(unit)){m.style.color='var(--crit)';m.textContent='إدارة غير معروفة';return}
-    try{await FS.collection('roles').doc(em).set(Object.assign({},unit?{unit}:{},{name:val('u-name').slice(0,120),role:newRole}));await FS.collection('log').add({at:firebase.firestore.FieldValue.serverTimestamp(),ts:new Date().toISOString(),user:window.__me().email,name:window.__me().name,action:'منح صلاحية',col:'roles',id:em,summary:val('u-name')+' ('+window.__roleAr[document.getElementById('u-role').value]+(unit?' · '+((ORG_BY.get(unit)||{}).title||unit):'')+')'});m.style.color='var(--ok)';m.textContent=unit?'تم الحفظ. يستطيع المستخدم الدخول الآن ببريده.':'تم الحفظ بلا إدارة: لن يرى سجلات ولا تكليفات حتى تحدد إدارته.';['u-email','u-name'].forEach(i=>document.getElementById(i).value='');loadRoles();loadLog()}catch(err){m.style.color='var(--crit)';m.textContent=err.message}}
-  if(act==='del-role'){if(!a.classList.contains('armed')){a.classList.add('armed');a.textContent='تأكيد الإزالة';setTimeout(()=>{a.classList.remove('armed');a.textContent='إزالة'},4000);return}if(a.dataset.e===window.__me().email){toast('لا يمكنك إزالة حسابك بنفسك');return}if(!(await window.__reauth('إزالة صلاحية إجراء حساس، أدخل كلمة المرور للمتابعة.')))return;try{await FS.collection('roles').doc(a.dataset.e).delete();await FS.collection('log').add({at:firebase.firestore.FieldValue.serverTimestamp(),ts:new Date().toISOString(),user:window.__me().email,name:window.__me().name,action:'إزالة صلاحية',col:'roles',id:a.dataset.e,summary:a.dataset.e});loadRoles();loadLog()}catch(err){toast(err.message)}}
+    try{await FS.collection('roles').doc(em).set(Object.assign({},unit?{unit}:{},{name:val('u-name').slice(0,120),role:newRole}));await FS.collection('log').add({at:firebase.firestore.FieldValue.serverTimestamp(),ts:new Date().toISOString(),user:window.__me().email,name:window.__me().name,action:'منح صلاحية',col:'roles',id:em,summary:val('u-name')+' ('+window.__roleAr[document.getElementById('u-role').value]+(unit?' · '+((ORG_BY.get(unit)||{}).title||unit):'')+')'});m.style.color='var(--ok)';m.textContent=unit?'تم الحفظ. يستطيع المستخدم الدخول الآن ببريده.':'تم الحفظ بلا إدارة: لن يرى سجلات ولا تكليفات حتى تحدد إدارته.';['u-email','u-name'].forEach(i=>document.getElementById(i).value='');loadRoles();loadLog();loadSlots()}catch(err){m.style.color='var(--crit)';m.textContent=err.message}}
+  if(act==='del-role'){if(!a.classList.contains('armed')){a.classList.add('armed');a.textContent='تأكيد الإزالة';setTimeout(()=>{a.classList.remove('armed');a.textContent='إزالة'},4000);return}if(a.dataset.e===window.__me().email){toast('لا يمكنك إزالة حسابك بنفسك');return}if(!(await window.__reauth('إزالة صلاحية إجراء حساس، أدخل كلمة المرور للمتابعة.')))return;try{await FS.collection('roles').doc(a.dataset.e).delete();await FS.collection('log').add({at:firebase.firestore.FieldValue.serverTimestamp(),ts:new Date().toISOString(),user:window.__me().email,name:window.__me().name,action:'إزالة صلاحية',col:'roles',id:a.dataset.e,summary:a.dataset.e});loadRoles();loadLog();loadSlots()}catch(err){toast(err.message)}}
 });
+
+/* ===== Ready-made authorization slots (role_slots/slot-01 … slot-20) =====
+   A slot holds a prepared name, role and department. It grants nothing until an e-mail is written in it and the
+   admin activates it: activation writes roles/{email} (the only document the security rules read) plus a log entry. */
+const SLOT_N=20,SLOT_ID=n=>'slot-'+String(n).padStart(2,'0');
+const EMAIL_RE=/^[^@\s]+@[^@\s]+\.[^@\s]+$/;
+let SLOTS=[],SLOT_ROLES=new Map();
+function slotMsg(t,ok){const m=document.getElementById('slots-msg');if(m){m.style.color=ok?'var(--ok)':'var(--crit)';m.textContent=t}}
+function slotStatus(sl){const em=(sl.email||'').toLowerCase();if(!em)return ['p-neutral','جاهزة — بانتظار البريد'];
+  const r=SLOT_ROLES.get(em);if(!r)return ['p-warn','بانتظار التفعيل'];
+  if(r.role===sl.role&&(r.unit||'')===(sl.unit||'')&&(r.name||'')===(sl.name||''))return ['p-ok','مفعّلة'];
+  return ['p-warn','مفعّلة — فيها تعديل لم يُطبَّق']}
+async function loadSlots(){const box=document.getElementById('slots-box');if(!box)return;const FS=window.__fs();
+  try{const [qs,rs]=await Promise.all([FS.collection('role_slots').get(),FS.collection('roles').get()]);
+    SLOT_ROLES=new Map();rs.forEach(d=>SLOT_ROLES.set(d.id,d.data()));
+    const have=new Map();qs.forEach(d=>have.set(d.id,d.data()));
+    const missing=[];for(let n=1;n<=SLOT_N;n++)if(!have.has(SLOT_ID(n)))missing.push(n);
+    if(missing.length){const b=FS.batch();const by=(window.__me()||{}).email||'';const at=new Date().toISOString();
+      missing.forEach(n=>{const d={n,name:'',email:'',role:'editor',unit:'',by,updatedAt:at};b.set(FS.collection('role_slots').doc(SLOT_ID(n)),d);have.set(SLOT_ID(n),d)});
+      await b.commit();if(missing.length===SLOT_N)toast('جُهّزت '+SLOT_N+' خانة تخويل في Firebase')}
+    SLOTS=[];for(let n=1;n<=SLOT_N;n++)SLOTS.push(Object.assign({n,name:'',email:'',role:'editor',unit:''},have.get(SLOT_ID(n)),{id:SLOT_ID(n)}));
+    renderSlots()}catch(e){box.textContent='تعذّر التحميل: '+(e.message||'')}}
+function renderSlots(){const box=document.getElementById('slots-box');if(!box)return;
+  const roleOpt=r=>[['editor','محرر'],['viewer','مشاهد'],['admin','مدير النظام']].map(([v,t])=>`<option value="${v}"${r===v?' selected':''}>${t}</option>`).join('');
+  const unitOpt=u=>`<option value="">— بلا إدارة —</option>`+ROLE_UNITS.map(x=>`<option value="${x}"${u===x?' selected':''}>${esc((ORG_BY.get(x)||{}).title||x)}</option>`).join('');
+  const ready=SLOTS.filter(s=>s.email).length,active=SLOTS.filter(s=>slotStatus(s)[0]==='p-ok').length;
+  box.className='';box.style.gridColumn='1/-1';
+  box.innerHTML=`<p style="margin:0 0 6px;font-size:12.5px"><span class="pill p-ok">مفعّلة: ${active}</span> <span class="pill p-neutral">فارغة: ${SLOT_N-ready}</span></p><div class="tablewrap" style="max-height:520px;min-height:0"><table class="slots-t"><thead><tr><th class="nosort">#</th><th class="nosort">الاسم</th><th class="nosort">البريد الإلكتروني</th><th class="nosort">الصلاحية</th><th class="nosort">الإدارة</th><th class="nosort">الحالة</th><th class="nosort"></th></tr></thead><tbody>${SLOTS.map(s=>{const [cls,txt]=slotStatus(s);return `<tr style="cursor:default" data-slot="${s.id}"><td class="n">${s.n}</td><td><input data-sf="name" value="${esc(s.name||'')}" maxlength="120" aria-label="الاسم ${s.n}" style="min-width:140px"></td><td><input data-sf="email" type="email" dir="ltr" value="${esc(s.email||'')}" maxlength="200" aria-label="البريد الإلكتروني ${s.n}" placeholder="name@example.com" style="min-width:190px"></td><td><select data-sf="role" aria-label="الصلاحية ${s.n}">${roleOpt(s.role)}</select></td><td><select data-sf="unit" aria-label="الإدارة ${s.n}">${unitOpt(s.unit||'')}</select></td><td><span class="pill ${cls}">${txt}</span></td><td><button class="btn sm ghost" data-act="slot-clear" data-slot-id="${s.id}" title="تفريغ الخانة (لا يزيل صلاحية مفعّلة)">تفريغ</button></td></tr>`}).join('')}</tbody></table></div>`}
+function readSlots(){const rows=[];document.querySelectorAll('#slots-box tr[data-slot]').forEach(tr=>{const g=f=>{const e=tr.querySelector(`[data-sf="${f}"]`);return e?e.value.trim():''};
+  const old=SLOTS.find(s=>s.id===tr.dataset.slot)||{};rows.push({id:tr.dataset.slot,n:old.n,name:g('name').slice(0,120),email:g('email').toLowerCase().slice(0,200),role:g('role'),unit:g('unit')})});return rows}
+function checkSlots(rows){const seen=new Map();const me=(window.__me()||{}).email;
+  for(const r of rows){if(!['admin','editor','viewer'].includes(r.role))return `الخانة ${r.n}: صلاحية غير معروفة`;
+    if(r.unit&&!ROLE_UNITS.includes(r.unit))return `الخانة ${r.n}: إدارة غير معروفة`;
+    if(!r.email)continue;if(!EMAIL_RE.test(r.email))return `الخانة ${r.n}: البريد غير صحيح`;
+    if(seen.has(r.email))return `البريد ${r.email} مكرر في الخانتين ${seen.get(r.email)} و${r.n}`;seen.set(r.email,r.n);
+    if(r.email===me&&r.role!=='admin')return `الخانة ${r.n}: لا يمكنك تخفيض صلاحيتك بنفسك`}
+  return ''}
+function slotBatchSave(b,FS,rows){const by=(window.__me()||{}).email||'';const at=new Date().toISOString();
+  rows.forEach(r=>b.set(FS.collection('role_slots').doc(r.id),{n:r.n,name:r.name,email:r.email,role:r.role,unit:r.unit,by,updatedAt:at}))}
+document.addEventListener('click',async e=>{const a=e.target.closest('[data-act]');if(!a)return;const act=a.dataset.act;
+  if(act==='slot-clear'){const tr=document.querySelector(`#slots-box tr[data-slot="${a.dataset.slotId}"]`);if(!tr)return;tr.querySelector('[data-sf="name"]').value='';tr.querySelector('[data-sf="email"]').value='';tr.querySelector('[data-sf="unit"]').value='';tr.querySelector('[data-sf="role"]').value='editor';slotMsg('فُرّغت الخانة، اضغط «حفظ الخانات» لحفظ التفريغ.',true);return}
+  if(act!=='slots-save'&&act!=='slots-activate')return;const FS=window.__fs();
+  const rows=readSlots();if(!rows.length)return;const err=checkSlots(rows);if(err){slotMsg(err);return}
+  if(act==='slots-save'){a.disabled=true;try{const b=FS.batch();slotBatchSave(b,FS,rows);await b.commit();slotMsg('حُفظت الخانات. لم تُمنح أي صلاحية بعد.',true);await loadSlots()}catch(x){slotMsg(x.message||'تعذّر الحفظ')}finally{a.disabled=false}return}
+  // activation: rows with an e-mail whose role document is missing or different
+  const todo=rows.filter(r=>{if(!r.email)return false;const c=SLOT_ROLES.get(r.email);return !c||c.role!==r.role||(c.unit||'')!==r.unit||(c.name||'')!==r.name});
+  if(!todo.length){slotMsg(rows.some(r=>r.email)?'كل الخانات المكتملة مفعّلة مسبقًا.':'اكتب بريد زميل واحد على الأقل في خانته ثم فعّل.');return}
+  if(!(await window.__reauth('منح الصلاحيات إجراء حساس، أدخل كلمة المرور للمتابعة.'))){slotMsg('أُلغي الإجراء');return}
+  a.disabled=true;try{const me=window.__me();const b=FS.batch();slotBatchSave(b,FS,rows);
+    todo.forEach(r=>{b.set(FS.collection('roles').doc(r.email),Object.assign({},r.unit?{unit:r.unit}:{},{name:r.name,role:r.role}));
+      b.set(FS.collection('log').doc(),{at:firebase.firestore.FieldValue.serverTimestamp(),ts:new Date().toISOString(),user:me.email,name:me.name||'',action:'منح صلاحية',col:'roles',id:r.email,summary:(r.name||r.email)+' ('+window.__roleAr[r.role]+(r.unit?' · '+((ORG_BY.get(r.unit)||{}).title||r.unit):'')+') — خانة '+r.n})});
+    await b.commit();const noUnit=todo.filter(r=>!r.unit).length;
+    slotMsg('فُعّلت '+todo.length+' خانة. يستطيع أصحابها الدخول الآن ببريدهم.'+(noUnit?' ('+noUnit+' بلا إدارة: لن يروا سجلات ولا تكليفات حتى تحدد إدارتهم)':''),true);
+    loadRoles();loadLog();await loadSlots()}catch(x){slotMsg(x.message||'تعذّر التفعيل')}finally{a.disabled=false}
+});
+if(window.I18N&&I18N.add)I18N.add({'تخويلات جاهزة ({0} خانة)':'Ready-made authorizations ({0} slots)','خانات محفوظة في Firebase بصلاحية وإدارة محددة مسبقًا. جهّز الاسم والصلاحية والإدارة الآن، وعندما يصلك بريد الزميل اكتبه في خانته ثم اضغط «تفعيل الخانات المكتملة»: تُمنح كل الخانات المكتملة دفعة واحدة بتأكيد هوية واحد. الخانة دون بريد لا تمنح أي صلاحية.':'Slots saved in Firebase with a role and department set in advance. Prepare the name, role and department now; when a colleague’s e-mail arrives, type it in their slot and press “Activate completed slots”: every completed slot is granted at once with a single identity check. A slot without an e-mail grants nothing.',
+ 'حفظ الخانات':'Save slots','تفعيل الخانات المكتملة':'Activate completed slots','البريد الإلكتروني':'Email','الحالة':'Status','تفريغ':'Clear','— بلا إدارة —':'— No department —',
+ 'جاهزة — بانتظار البريد':'Ready — awaiting e-mail','بانتظار التفعيل':'Awaiting activation','مفعّلة':'Active','مفعّلة — فيها تعديل لم يُطبَّق':'Active — unapplied change',
+ 'مفعّلة: {0}':'Active: {0}','فارغة: {0}':'Empty: {0}','تفريغ الخانة (لا يزيل صلاحية مفعّلة)':'Clear the slot (does not remove an active role)',
+ 'حُفظت الخانات. لم تُمنح أي صلاحية بعد.':'Slots saved. No role has been granted yet.','فُرّغت الخانة، اضغط «حفظ الخانات» لحفظ التفريغ.':'Slot cleared; press “Save slots” to keep it.',
+ 'كل الخانات المكتملة مفعّلة مسبقًا.':'Every completed slot is already active.','اكتب بريد زميل واحد على الأقل في خانته ثم فعّل.':'Type at least one colleague’s e-mail in a slot, then activate.',
+ 'جُهّزت {0} خانة تخويل في Firebase':'{0} authorization slots prepared in Firebase','الاسم {0}':'Name {0}','البريد الإلكتروني {0}':'Email {0}','الصلاحية {0}':'Role {0}','الإدارة {0}':'Department {0}'});
