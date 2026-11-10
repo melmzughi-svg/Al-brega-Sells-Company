@@ -41,8 +41,8 @@ const SPEC={
   lpg:[500,585,'EN 589 / ISO 9162 (C3 ≈ 508 · C4 ≈ 585)','54E']};
 /* contract / line types that are not a product (services, maintenance, transport, supply): never converted to a volume */
 const NOT_PRODUCT=/خدم|صيان|نقلوتشغيل|^نقل|تشغيل|توريد|service|maintenance|transport|supply/;
-const U={over:{},names:{},temp:15,temps:{},basis:'air',loaded:false,ver:0};
-const CALC_VERSION=2;
+const U={over:{},names:{},temp:15,temps:{},basis:'air',cert:{},lpgVcf:null,loaded:false,ver:0};
+const CALC_VERSION=3;
 /* ---------- temperature: litres and m³ read at the tank temperature are corrected to standard volume at 15 °C ----------
    V15 = Vobs × CTL. CTL (the volume correction factor) per ASTM D1250-04 / API MPMS 11.1-2004, Table 54B (generalized
    refined products), following the standard's implementation procedure:
@@ -58,9 +58,10 @@ const CALC_VERSION=2;
    Inputs are rounded as the standard does (density to 0.1 kg/m³, temperature to 0.05 °C) and the factor to 5 decimals.
    Check values (Table 54B): 835.0 at 30 °C → 0.98716; 740.0 at 30 °C → 0.98151; 800.0 at 35 °C → 0.98131;
    970.0 at 40 °C → 0.98241; any density at 15 °C → 1.00000.
-   Tonnes need no temperature: mass ÷ density at 15 °C is already V15. LPG is outside Table 54B (ρ < 611): it needs
-   Table 54E (GPA TP-27) with the vapour pressure, so its volume stays as read unless the administrator enters the factor
-   from the supplier's 54E certificate. The tables named in a supply contract remain the reference for custody transfer. */
+   Tonnes need no temperature: mass ÷ density at 15 °C is already V15. LPG is outside Table 54B (ρ < 611) and is
+   corrected with Table 54E (GPA TP-27, below). Every product type gets its factor computed automatically; a factor the
+   administrator enters from a supplier's certificate for a type replaces the computed one. The tables named in a supply
+   contract remain the reference for custody transfer. */
 const D60=0.01374979547;
 const GRP=[[838.3127,103.8720,0.2701,0],[787.5195,330.3010,0,0],[770.352,1489.0670,0,-0.0018684],[611.16,192.4571,0.2438,0]];
 const RHO_MIN=611.16,RHO_MAX=1163.5;
@@ -81,6 +82,45 @@ function ctl54B(d15,t){if(!(d15>0)||!(t>=-18&&t<=90))return null;const r60=rho60
 function vcf(d15,t){d15=Math.round(+d15*10)/10;t=Math.round(+t*20)/20;if(t===15)return 1;const f=ctl54B(d15,t);return f==null?1:Math.round(f*100000)/100000}
 /* the 1980 tables (ASTM D1250-80) closed form, kept only to compare old figures (agrees with 2004 to ±0.0001) */
 function vcf1980(d,t){const a=d<770.5?346.4228/(d*d)+0.4388/d:d<787.5?-0.00336312+2680.3206/(d*d):d<839?594.5418/(d*d):186.9696/(d*d)+0.4862/d,dt=t-15;return Math.exp(-a*dt*(1+0.8*a*dt))}
+/* ---------- LPG and NGL: Table 54E (GPA TP-27 / API MPMS 11.2.4) ----------
+   Corresponding-states method of the standard: the liquid is placed between two reference fluids by its relative
+   density at 60 °F (γ60). Each reference fluid's saturated density follows
+       ρsat/ρc = 1 + (k1·τ^0.35 + k3·τ² + k4·τ³) / (1 + k2·τ^0.65),   τ = 1 − T/Tc,
+   with the constants of the standard below. The unknown liquid gets Tc and density by interpolation between the two
+   reference fluids (δ = (γ60 − γ1)/(γ2 − γ1)), scaled so it matches its own density at 60 °F; CTL(T) = ρ(T)/ρ(60 °F).
+   15 °C base (Table 54E): ρ15 → γ60 by direct substitution, then CTL15(t) = CTL(t)/CTL(15 °C).
+   Range of the table: γ60 0.3500–0.6880 (about 350–688 kg/m³ at 15 °C), −46 to 93 °C, below the critical point.
+   Check values: propane (ρ15 507.6) at 30 °C → 0.95436 (saturated propane 507.5 → 484.4 kg/m³ = 0.9545);
+   540.0 at 18 °C → 0.99276; 540.0 at 30 °C → 0.96272. Factors are at saturation pressure (the standard's basis). */
+const REF_E=[ // fluid, γ60, Tc (K), k1, k2, k3, k4 — GPA TP-27 Table 1
+  ['EE(68/32)',0.325022,298.11,2.54616855327,-0.058244177754,0.803398090807,-0.745720314137],
+  ['Ethane',0.355994,305.33,1.89113042610,-0.370305782347,-0.544867288720,0.337876634952],
+  ['EP(65/35)',0.429277,333.67,2.20970078464,-0.294253708172,-0.405754420098,0.319443433421],
+  ['EP(35/65)',0.470381,352.46,2.25341981320,-0.266542138024,-0.372756711655,0.384734185665],
+  ['Propane',0.507025,369.78,1.96568366933,-0.327662435541,-0.417979702538,0.303271602831],
+  ['i-Butane',0.562827,407.85,2.04748034410,-0.289734363425,-0.330345036434,0.291757103132],
+  ['n-Butane',0.584127,425.16,2.03734743118,-0.299059145695,-0.418883095671,0.380367738748],
+  ['i-Pentane',0.624285,460.44,2.06541640707,-0.238366208840,-0.161440492247,0.258681568613],
+  ['n-Pentane',0.631054,469.65,2.11263474494,-0.261269413560,-0.291923445075,0.308344290017],
+  ['i-Hexane',0.657167,498.05,2.02382197871,-0.423550090067,-1.152810982570,0.950139001678],
+  ['n-Hexane',0.664064,507.35,2.17134547773,-0.232997313405,-0.267019794036,0.378629524102],
+  ['n-Heptane',0.688039,540.15,2.19773533433,-0.275056764147,-0.447144095029,0.493770995799]];
+const RHO_W60=999.016,T60K=(60-32)/1.8+273.15,G_MIN=0.35,G_MAX=0.688;
+function omE(r,tau){return tau<=0?1:1+(r[3]*Math.pow(tau,0.35)+r[5]*tau*tau+r[6]*tau*tau*tau)/(1+r[4]*Math.pow(tau,0.65))}
+function pairE(g){let i=0;while(i<REF_E.length-2&&g>REF_E[i+1][1])i++;return [REF_E[i],REF_E[i+1]]}
+function relE(g,TK){const [a,b]=pairE(g);const dl=(g-a[1])/(b[1]-a[1]);const Tc=a[2]+dl*(b[2]-a[2]);const Tr=TK/Tc;if(!(Tr<1))return NaN;
+  const ra=a[1]*omE(a,1-Tr)/omE(a,1-T60K/a[2]),rb=b[1]*omE(b,1-Tr)/omE(b,1-T60K/b[2]);return ra+dl*(rb-ra)}
+function ctl60E(g,TK){return relE(g,TK)/relE(g,T60K)}
+function gamma60E(d15){let g=d15/RHO_W60;for(let i=0;i<60;i++){const n=d15/RHO_W60/ctl60E(g,288.15);if(!isFinite(n))return NaN;if(Math.abs(n-g)<1e-11)return n;g=n}return g}
+/* the unrounded Table 54E factor, or null outside the table */
+function ctl54E(d15,t){if(!(d15>0)||!(t>=-46&&t<=93))return null;const g=gamma60E(d15);if(!(g>=G_MIN&&g<=G_MAX))return null;const f=ctl60E(g,t+273.15)/ctl60E(g,288.15);return isFinite(f)&&f>0?f:null}
+function vcfE(d15,t){d15=Math.round(+d15*10)/10;t=Math.round(+t*20)/20;if(t===15)return 1;const f=ctl54E(d15,t);return f==null?1:Math.round(f*100000)/100000}
+/* the table a product is measured with: by its type, else by density (below 611 kg/m³ only Table 54E applies) */
+function tableOf(f,d15){if(f)return SPEC[f[0]]?SPEC[f[0]][3]:'54B';return d15>0&&d15<611?'54E':'54B'}
+/* the correction factor for a product type at t: the supplier-certificate factor when entered, else computed */
+function ctlFor(f,d15,t){const tab=tableOf(f,d15);const c=f&&+U.cert['@'+f[0]];if(c>0.8&&c<1.2)return {f:c,table:tab,src:'cert'};
+  if(Math.round(+t*20)/20===15)return {f:1,table:tab,src:'auto'};const raw=tab==='54E'?ctl54E(Math.round(d15*10)/10,Math.round(t*20)/20):ctl54B(Math.round(d15*10)/10,Math.round(t*20)/20);
+  if(raw==null)return {f:1,table:tab,src:'range'};return {f:Math.round(raw*100000)/100000,table:tab,src:'auto'}}
 /* density observed at tObs (hydrometer / density meter, kg/m³) → density at 15 °C (ISO 91 / Table 53B, by iteration) */
 function density15From(dObs,tObs){let d=+dObs;for(let i=0;i<20;i++){const f=ctl54B(d,tObs);if(f==null)return null;const n=dObs/f;if(Math.abs(n-d)<0.001){d=n;break}d=n}return Math.round(d*10)/10}
 /* density per m³ used to turn mass into standard volume: in air (Table 56, ρ15 − 1.1) or in vacuum (ρ15) */
@@ -104,22 +144,20 @@ function density(code,name,rowD){const c=String(code||'').trim();const f=family(
   if(U.over[c]>0)return {d:U.over[c],src:'override',fam:f||null};if(!f)return null;
   if(U.over['@'+f[0]]>0)return {d:U.over['@'+f[0]],src:'override',fam:f};return {d:f[3],src:'default',fam:f}}
 /* convert one quantity; returns {q,u,d} with u=م³, or null when the unit is a count or no density is known */
-function lpgVcf(code,name){const v=+U.lpgVcf;return v>0.8&&v<1.2?v:null}
 function toM3(q,u,code,name,rowT,rowD){if(isService(name))return null;const k=kind(u);if(!k)return null;const n=+q||0;
   if(k==='M3'||k==='L'){const v=k==='L'?n/1000:n;const dd=density(code,name,rowD);const tt=tempFor(code,name,rowT);const lpg=!!(dd&&dd.fam&&dd.fam[0]==='lpg');
-    if(lpg){const lf=lpgVcf(code,name);return lf?{q:v*lf,u:M3,k,d:dd.d,src:dd.src,t:tt.t,vcf:lf,qObs:v,table:'54E',lpg:true}:{q:v,u:M3,k,t:tt.t,vcf:1,lpg:true}}
-    if(!dd||tt.t===15)return {q:v,u:M3,k,t:tt.t,vcf:1,d:dd?dd.d:0,src:dd?dd.src:''};
-    const f=vcf(dd.d,tt.t);return {q:v*f,u:M3,k,d:dd.d,src:dd.src,t:tt.t,tsrc:tt.src,vcf:f,qObs:v,table:'54B'}}
+    if(!dd)return {q:v,u:M3,k,t:tt.t,vcf:1,d:0,src:'',csrc:'nodens'};
+    const c=ctlFor(dd.fam,dd.d,tt.t);return {q:v*c.f,u:M3,k,d:dd.d,src:dd.src,t:tt.t,tsrc:tt.src,vcf:c.f,qObs:v,table:c.table,csrc:c.src,lpg}}
   const dd=density(code,name,rowD);if(!dd)return null;const md=massDensity(dd.d);return {q:k==='T'?n*1000/md:n/md,u:M3,k,d:dd.d,src:dd.src,basis:U.basis}}
 /* full calculation record for one quantity, to store with a movement so any figure can be recomputed later */
 function convert({q,u,code,name,t,d}){const c=toM3(q,u,code,name,t,d);if(!c)return null;const md=c.d?massDensity(c.d):0;
-  return {entered:+q,enteredUnit:u,tObs:c.t!=null?c.t:null,density15:c.d||null,densitySource:c.src||'',basis:U.basis,table:c.table||(c.k==='T'||c.k==='KG'?'56':''),vcf:c.vcf||1,
+  return {entered:+q,enteredUnit:u,tObs:c.t!=null?c.t:null,density15:c.d||null,densitySource:c.src||'',basis:U.basis,table:c.table||(c.k==='T'||c.k==='KG'?'56':''),vcf:c.vcf||1,vcfSource:c.csrc||'',
     v15_m3:c.q,v15_l:c.q*1000,tonnes:md?c.q*md/1000:null,calcVersion:CALC_VERSION}}
 /* normalise rows of a dashboard in place-safe copies: q (and rq when present) in م³, u=م³; originals in q0/u0; memoised per array */
 const memo=new WeakMap();
 function normalize(rows){if(!rows||!rows.length)return rows||[];const m=memo.get(rows);if(m&&m.ver===U.ver)return m.out;
   const out=rows.map(r=>{if(!r.u&&!r.u0)return r;const u0=r.u0||r.u,q0=r.q0!=null?r.q0:r.q;const c=toM3(q0,u0,r.p,r.pn,r.tc,r.dc);if(!c){if(r.u0)return Object.assign({},r,{u:u0,q:q0,rq:r.rq0!=null?r.rq0:r.rq});return r}
-    const o=Object.assign({},r,{q:c.q,u:M3,q0,u0,uk:c.k,ud:c.d||0,us:c.src||'',ut:c.t,uv:c.vcf||1});if(r.rq!=null){o.rq0=r.rq0!=null?r.rq0:r.rq;o.rq=toM3(o.rq0,u0,r.p,r.pn,r.tc,r.dc).q}return o});
+    const o=Object.assign({},r,{q:c.q,u:M3,q0,u0,uk:c.k,ud:c.d||0,us:c.src||'',ut:c.t,uv:c.vcf||1,utab:c.table||'',ucs:c.csrc||''});if(r.rq!=null){o.rq0=r.rq0!=null?r.rq0:r.rq;o.rq=toM3(o.rq0,u0,r.p,r.pn,r.tc,r.dc).q}return o});
   memo.set(rows,{ver:U.ver,out});return out}
 /* text for the conversions actually used in a set of rows, e.g. «لتر ÷ 1000 · طن × 1000 ÷ (835.0 − 1.1) (وقود الديزل)» */
 function explain(rows){const seen=new Map();(rows||[]).forEach(r=>{if(!r.u0||r.u!==M3)return;const key=r.uk+(r.uk==='T'||r.uk==='KG'?'|'+r.p:'');if(!seen.has(key))seen.set(key,r)});
@@ -127,8 +165,8 @@ function explain(rows){const seen=new Map();(rows||[]).forEach(r=>{if(!r.u0||r.u
   const air=U.basis!=='vacuum';const div=d=>air?`(${(+d).toFixed(1)} − 1.1)`:(+d).toFixed(1);
   const parts=[];seen.forEach(r=>{if(r.uk==='L')parts.push(T('لتر ÷ 1000','litres ÷ 1000'));else if(r.uk==='M3')parts.push(T('م³ كما هي','m³ as is'));
     else parts.push(T(`${r.uk==='T'?'طن × 1000':'كغم'} ÷ ${div(r.ud)} (${r.pn}${r.us==='measured'?'، كثافة مقيسة':''})`,`${r.uk==='T'?'tonnes × 1000':'kg'} ÷ ${div(r.ud)} (${r.pn}${r.us==='measured'?', measured density':''})`))});
-  const corTxt=[...cor.values()].slice(0,6).map(r=>T(`${r.pn}: ${r.ut}°م × ${r.uv.toFixed(5)}`,`${r.pn}: ${r.ut} °C × ${r.uv.toFixed(5)}`));
-  if(corTxt.length)parts.push(T('مصحّحة إلى 15°م بجدول ASTM D1250 54B: ','corrected to 15 °C with ASTM D1250 Table 54B: ')+corTxt.join('، '));
+  const corTxt=[...cor.values()].slice(0,6).map(r=>{const tb=r.utab?(r.ucs==='cert'?T(` (شهادة المورّد)`,` (certificate)`):T(` (جدول ${r.utab})`,` (Table ${r.utab})`)):'';return T(`${r.pn}: ${r.ut}°م × ${r.uv.toFixed(5)}${tb}`,`${r.pn}: ${r.ut} °C × ${r.uv.toFixed(5)}${tb}`)});
+  if(corTxt.length)parts.push(T('مصحّحة إلى 15°م (ASTM D1250: جدول 54B للمنتجات المكررة و54E للغاز المسال): ','corrected to 15 °C (ASTM D1250: Table 54B refined products, 54E LPG): ')+corTxt.join('، '));
   const mass=[...seen.values()].some(r=>r.uk==='T'||r.uk==='KG');
   return parts.length?T('الكميات بالمتر المكعب القياسي عند 15°م: ','Quantities in standard cubic metres at 15 °C: ')+parts.join(' · ')+(mass?(air?T(' · الطن متري في الهواء (جدول ASTM D1250 رقم 56)، والكثافة عند 15°م من الإعدادات',' · metric tonnes in air (ASTM D1250 Table 56); density at 15 °C from Settings'):T(' · الطن كتلة حقيقية في الفراغ، والكثافة عند 15°م من الإعدادات',' · tonnes in vacuum (true mass); density at 15 °C from Settings')):''):''}
 /* products seen by the dashboards, so the settings panel can list them */
@@ -136,11 +174,11 @@ function seen(rows){(rows||[]).forEach(r=>{if(r.p&&r.pn&&!U.names[r.p])U.names[r
 /* admin configuration: config/units {densities:{code:kg/m³}, temps:{'@type':°C}, temp, basis:'air'|'vacuum', lpgVcf, names:{code:name}} */
 async function load(){if(U.loaded)return;U.loaded=true;try{const FS=window.__fs&&window.__fs();if(!FS)return;
   FS.collection('config').doc('units').onSnapshot(d=>{const x=(d.exists&&d.data())||{};U.over={};Object.entries(x.densities||{}).forEach(([k,v])=>{if(+v>0)U.over[k]=+v});U.temp=isFinite(+x.temp)&&x.temp!==''&&x.temp!=null?+x.temp:15;U.temps={};Object.entries(x.temps||{}).forEach(([k,v])=>{if(v!==''&&v!=null&&isFinite(+v))U.temps[k]=+v});
-    U.basis=x.basis==='vacuum'?'vacuum':'air';U.lpgVcf=+x.lpgVcf>0?+x.lpgVcf:null;Object.assign(U.names,x.names||{});U.ver++;if(typeof render==='function'&&['settings','sms055','sales','transfers','receipts','org','margin'].includes(window.S&&S.view))render()},()=>{})}catch(e){}}
-async function save(dens,temps,temp,basis,lpg){const FS=window.__fs(),m=(window.__me&&window.__me())||{};const names={};Object.keys(dens).forEach(k=>{if(U.names[k])names[k]=U.names[k]});
-  temps=temps||U.temps;temp=temp==null?U.temp:temp;basis=basis==='vacuum'?'vacuum':basis==='air'?'air':U.basis;lpg=lpg===undefined?U.lpgVcf:lpg;
-  await FS.collection('config').doc('units').set({densities:dens,temps,temp,basis,lpgVcf:lpg||null,names,calcVersion:CALC_VERSION,by:m.email||'',at:new Date().toISOString()});
-  try{await FS.collection('log').add({at:firebase.firestore.FieldValue.serverTimestamp(),ts:new Date().toISOString(),user:m.email,name:m.name||'',action:'تعديل كثافات المنتجات',col:'config',id:'units',summary:(Object.entries(dens).map(([k,v])=>`${names[k]||k}: ${v}`).join('، ')+` · درجة الحرارة العامة ${temp}°م · الطن ${basis==='vacuum'?'في الفراغ':'في الهواء'}`+(lpg?` · عامل الغاز المسال ${lpg}`:'')+(Object.keys(temps).length?' · '+Object.entries(temps).map(([k,v])=>`${k}: ${v}°م`).join('، '):'')).slice(0,1500)})}catch(e){}}
+    U.basis=x.basis==='vacuum'?'vacuum':'air';U.lpgVcf=+x.lpgVcf>0?+x.lpgVcf:null;U.cert={};Object.entries(x.certVcf||{}).forEach(([k,v])=>{if(+v>0.8&&+v<1.2)U.cert[k]=+v});if(U.lpgVcf&&U.cert['@lpg']==null)U.cert['@lpg']=U.lpgVcf;Object.assign(U.names,x.names||{});U.ver++;if(typeof render==='function'&&['settings','sms055','sales','transfers','receipts','org','margin'].includes(window.S&&S.view))render()},()=>{})}catch(e){}}
+async function save(dens,temps,temp,basis,cert){const FS=window.__fs(),m=(window.__me&&window.__me())||{};const names={};Object.keys(dens).forEach(k=>{if(U.names[k])names[k]=U.names[k]});
+  temps=temps||U.temps;temp=temp==null?U.temp:temp;basis=basis==='vacuum'?'vacuum':basis==='air'?'air':U.basis;cert=cert===undefined?U.cert:(cert||{});const lpg=cert['@lpg']||null;
+  await FS.collection('config').doc('units').set({densities:dens,temps,temp,basis,certVcf:cert,lpgVcf:lpg,names,calcVersion:CALC_VERSION,by:m.email||'',at:new Date().toISOString()});
+  try{await FS.collection('log').add({at:firebase.firestore.FieldValue.serverTimestamp(),ts:new Date().toISOString(),user:m.email,name:m.name||'',action:'تعديل كثافات المنتجات',col:'config',id:'units',summary:(Object.entries(dens).map(([k,v])=>`${names[k]||k}: ${v}`).join('، ')+` · درجة الحرارة العامة ${temp}°م · الطن ${basis==='vacuum'?'في الفراغ':'في الهواء'}`+(Object.keys(cert).length?' · عوامل الشهادات: '+Object.entries(cert).map(([k,v])=>`${k}: ${v}`).join('، '):'')+(Object.keys(temps).length?' · '+Object.entries(temps).map(([k,v])=>`${k}: ${v}°م`).join('، '):'')).slice(0,1500)})}catch(e){}}
 
 /* ---------- settings panel (administrator) ---------- */
 (function(){if(typeof document==='undefined'||!document.createElement)return;const st=document.createElement('style');st.id='fu-css';st.textContent=`
@@ -182,11 +220,14 @@ async function save(dens,temps,temp,basis,lpg){const FS=window.__fs(),m=(window.
 #fu-panel .fu-warn{padding:8px 14px;font-size:12.5px;color:var(--warn);background:var(--warn-soft);border-top:1px solid var(--line)}
 #fu-panel .fu-grid2{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(260px,1fr);gap:18px;align-items:start}
 @media (max-width:980px){#fu-panel .fu-grid2{grid-template-columns:1fr}}
+#fu-panel .tablewrap{overflow-x:auto;max-width:100%}
 #fu-panel table.fu-tb{width:100%;border-collapse:separate;border-spacing:0}
+#fu-panel table.fu-tb td,#fu-panel table.fu-tb th{padding:8px 8px}
+#fu-panel .fu-ex{font-size:11px;color:var(--muted);font-weight:600;white-space:nowrap}
 #fu-panel table.fu-tb th{font-size:11.5px;color:var(--muted);font-weight:700;text-align:start;padding:8px 10px;border-bottom:1px solid var(--line);background:var(--surface2);position:static}
 #fu-panel table.fu-tb td{padding:8px 10px;border-bottom:1px solid var(--line);vertical-align:middle;font-size:13px}
 #fu-panel tr.fu-fam td{background:color-mix(in srgb,var(--accent) 4%,var(--surface))}
-#fu-panel .fu-bar{position:relative;height:6px;border-radius:3px;background:var(--surface2);border:1px solid var(--line);margin-top:6px;min-width:120px;direction:ltr}
+#fu-panel .fu-bar{position:relative;height:6px;border-radius:3px;background:var(--surface2);border:1px solid var(--line);margin-top:6px;min-width:90px;direction:ltr}
 #fu-panel .fu-bar i{position:absolute;top:0;bottom:0;background:color-mix(in srgb,var(--ok) 35%,transparent);border-radius:3px}
 #fu-panel .fu-bar u{position:absolute;top:-4px;width:3px;height:12px;border-radius:2px;background:var(--accent);transform:translateX(-1px)}
 #fu-panel .fu-bar u.out{background:var(--crit)}
@@ -226,11 +267,11 @@ function panel(){const me=(window.__me&&window.__me())||{};if(me.role!=='admin')
   <div class="fu-hero"><div class="fu-ver"><i></i>${esc(T('محرّك الحساب، الإصدار '+CALC_VERSION,'Calculation engine v'+CALC_VERSION))}</div>
    <h3 class="section-title" style="margin:0">${esc(T('وحدات الكميات والتحويلات القياسية','Quantity units & standard conversions'))}</h3>
    <p>${esc(T('كل لوحات المنظومة تعرض الكميات بالمتر المكعب القياسي عند 15°م، محسوبة بمعادلات جداول قياس البترول الدولية لا بقيم تقريبية: تصحيح الحجم بالحرارة، وتحويل الطن بالوزن في الهواء، وكثافة كل منتج ضمن حدود مواصفته الدولية.','Every dashboard shows quantities in standard cubic metres at 15 °C, computed with the equations of the international Petroleum Measurement Tables rather than rules of thumb: temperature volume correction, tonnes as weight in air, and each product’s density within its international specification.'))}</p>
-   <div class="fu-std"><span><b>ISO 91</b>:2017</span><span><b>ASTM D1250</b>-04</span><span><b>API MPMS</b> 11.1-2004</span><span>Table <b>54B</b> · CTL</span><span>Table <b>53B</b> · ρ15</span><span>Table <b>56</b> · t in air</span><span><b>ISO 12185</b> / 3675 · ρ</span></div></div>
+   <div class="fu-std"><span><b>ISO 91</b>:2017</span><span><b>ASTM D1250</b>-04</span><span><b>API MPMS</b> 11.1-2004</span><span>Table <b>54B</b> · CTL</span><span>Table <b>54E</b> · GPA TP-27</span><span>Table <b>53B</b> · ρ15</span><span>Table <b>56</b> · t in air</span><span><b>ISO 12185</b> / 3675 · ρ</span></div></div>
   <div class="fu-body">
    <section><h4 class="fu-h"><span class="fu-n">1</span>${esc(T('منهجية الحساب','Calculation method'))}</h4>
    <div class="fu-methods">
-    <div class="fu-m"><h4>${esc(T('تصحيح الحجم إلى 15°م','Volume correction to 15 °C'))}</h4><span class="fu-ref">ASTM D1250-04 · Table 54B</span>
+    <div class="fu-m"><h4>${esc(T('تصحيح الحجم إلى 15°م','Volume correction to 15 °C'))}</h4><span class="fu-ref">ASTM D1250-04 · Table 54B · Table 54E</span>
      <div class="fu-f">V<sub>15</sub> = V<sub>obs</sub> × CTL(ρ<sub>15</sub>, t)</div>
      <p>${esc(T('اللتر المقروء عند حرارة الخزان يتمدد بالحرارة، فيُعاد إلى حجمه عند 15°م بالمعادلات الرسمية للمعيار (تحويل ρ15 إلى ρ60 وحرارة ITS-90)، والعامل مقرّب إلى 5 خانات. مثال: ديزل 835.0 عند 30°م ← 0.98716.','Litres read at tank temperature are expanded by heat, so they are brought back to 15 °C with the standard’s own equations (ρ15 → ρ60, ITS-90 temperatures), factor rounded to 5 decimals. Example: diesel 835.0 at 30 °C → 0.98716.'))}</p></div>
     <div class="fu-m"><h4>${esc(T('الطن والحجم','Tonnes and volume'))}</h4><span class="fu-ref">ASTM D1250 · Table 56</span>
@@ -247,18 +288,21 @@ function panel(){const me=(window.__me&&window.__me())||{};if(me.role!=='admin')
      <label>${esc(T('حرارة المنتج °م','Product temperature °C'))}<input type="number" id="fu-c-t" value="30" step="0.05" min="-18" max="90"></label>
      <label>${esc(T('الكثافة عند 15°م كغم/م³','Density at 15 °C kg/m³'))}<input type="number" id="fu-c-d" value="835" step="0.1" min="400" max="1200"></label></div>
     <div class="fu-out" id="fu-c-out"></div><div class="fu-trace" id="fu-c-trace"></div><div class="fu-warn" id="fu-c-warn" hidden></div></div>
-    <div class="fu-vcf"><header>${esc(T('جدول 54B: عامل التصحيح','Table 54B: correction factor'))}<small id="fu-v-sub"></small></header><table id="fu-v-tb"></table></div></div></section>
+    <div class="fu-vcf"><header><span id="fu-v-h">${esc(T('جدول 54B: عامل التصحيح','Table 54B: correction factor'))}</span><small id="fu-v-sub"></small></header><table id="fu-v-tb"></table></div></div></section>
    <section><h4 class="fu-h"><span class="fu-n">3</span>${esc(T('الإعدادات العامة','General settings'))}</h4>
    <div class="fu-set"><label>${esc(T('الطن في الفواتير','Tonnes on invoices'))} <select id="fu-basis"><option value="air"${air?' selected':''}>${esc(T('في الهواء (وزن تجاري، جدول 56)','in air (commercial weight, Table 56)'))}</option><option value="vacuum"${air?'':' selected'}>${esc(T('في الفراغ (كتلة حقيقية)','in vacuum (true mass)'))}</option></select></label>
     <label>${esc(T('درجة حرارة المنتج عند القراءة (°م)','Product temperature at reading (°C)'))} <input type="number" id="fu-temp" min="-18" max="90" step="0.05" value="${esc(String(U.temp))}" style="width:90px"></label>
     <label>${esc(T('كثافة مقيسة','Measured density'))} <input type="number" id="fu-cd" min="400" max="1200" step="0.1" placeholder="${esc(T('كغم/م³','kg/m³'))}" style="width:100px"> ${esc(T('عند','at'))} <input type="number" id="fu-ct" min="-18" max="90" step="0.05" placeholder="°C" style="width:70px"> <button type="button" class="btn sm" data-fu="d15">${esc(T('← الكثافة عند 15°م (جدول 53B)','→ density at 15 °C (Table 53B)'))}</button> <b id="fu-cd-out" class="num" style="font-size:13px"></b></label></div>
-   <p class="fu-note" style="margin-top:10px">${esc(T('الحرارة المعتمدة لكل سطر: عمود «درجة الحرارة» في ملف الاستيراد، وإلا حرارة النوع في الجدول، وإلا الحرارة العامة (15°م = بلا تصحيح). والكثافة المعتمدة: عمود «الكثافة عند 15°م» في ملف الاستيراد إن وُجد. الغاز المسال خارج جدول 54B ويحتاج جدول 54E (GPA TP-27) مع ضغط البخار، فيُدخَل عامله من شهادة المورّد. عند النزاع في الاستلام والتسليم تُعتمد الجداول المذكورة في عقد التوريد.','Temperature used per line: the «Temperature» column of the imported file, else the type temperature in the table, else the general temperature (15 °C = no correction). Density used: the «Density at 15 °C» column of the imported file when present. LPG is outside Table 54B and needs Table 54E (GPA TP-27) with the vapour pressure, so enter its factor from the supplier’s certificate. In custody-transfer disputes the tables named in the supply contract prevail.'))}</p></section>
+   <p class="fu-note" style="margin-top:10px">${esc(T('الحرارة المعتمدة لكل سطر: عمود «درجة الحرارة» في ملف الاستيراد، وإلا حرارة النوع في الجدول، وإلا الحرارة العامة (15°م = بلا تصحيح). والكثافة المعتمدة: عمود «الكثافة عند 15°م» في ملف الاستيراد إن وُجد. عامل التصحيح يُحسب تلقائيًا لكل الأنواع: جدول 54B للمنتجات المكررة (البنزين والكيروسين والديزل والزيت الثقيل ووقود السفن)، وجدول 54E (GPA TP-27 / API MPMS 11.2.4) للغاز المسال. إن أُدخل عامل من شهادة المورّد لنوع ما فهو المعتمد بدل الحساب. عند النزاع في الاستلام والتسليم تُعتمد الجداول المذكورة في عقد التوريد.','Temperature used per line: the «Temperature» column of the imported file, else the type temperature in the table, else the general temperature (15 °C = no correction). Density used: the «Density at 15 °C» column of the imported file when present. The correction factor is computed automatically for every type: Table 54B for refined products (gasoline, kerosene, diesel, fuel oil, marine fuel) and Table 54E (GPA TP-27 / API MPMS 11.2.4) for LPG. A factor entered from a supplier’s certificate for a type is used instead of the computed one. In custody-transfer disputes the tables named in the supply contract prevail.'))}</p></section>
    <section><h4 class="fu-h"><span class="fu-n">4</span>${esc(T('كثافات المنتجات عند 15°م','Product densities at 15 °C'))} <small>${esc(T('الشريط الأخضر حدود المواصفة الدولية، والعلامة قيمة المنتج','green band = international specification, marker = product value'))}</small></h4>
-   <div class="tablewrap" style="max-height:none;min-height:0;border:1px solid var(--line);border-radius:12px"><table class="fu-tb"><thead><tr><th class="nosort">${esc(T('رمز المنتج','Product code'))}</th><th class="nosort">${esc(T('المنتج','Product'))}</th><th class="nosort">${esc(T('الكثافة كغم/م³ عند 15°م','Density kg/m³ at 15 °C'))}</th><th class="nosort">${esc(T('المواصفة (حدود الكثافة)','Specification (density limits)'))}</th><th class="nosort">${esc(T('الجدول','Table'))}</th><th class="nosort">${esc(T('درجة الحرارة °م','Temperature °C'))}</th><th class="nosort">${esc(T('المصدر','Source'))}</th></tr></thead>
-   <tbody>${rows.map(r=>{const sp=r.fam&&SPEC[r.fam[0]];return `<tr${r.shown?' class="fu-fam"':''}><td class="num">${r.shown?`<b>${esc(T('نوع','Type'))}</b> <small class="muted">${esc(r.shown)}</small>`:esc(r.c)}</td><td><b>${esc(r.n||'—')}</b></td><td><input type="number" min="400" max="1200" step="0.1" data-fu-d="${esc(r.c)}" value="${esc(String(r.d))}" style="width:110px" aria-label="${esc(T('الكثافة','Density'))}">${out(r)?` <span class="fu-pill bad">${esc(T('خارج المواصفة','outside spec'))}</span>`:''}</td>
-     <td><div class="fu-spec">${sp?`${esc(sp[2])} · <span>${sp[0]}–${sp[1]}</span>`:'—'}</div>${bar(r.fam,r.d)}</td><td><span class="fu-tbl">${esc(sp?(sp[3]==='54E'?'54E · GPA TP-27':'54B · 53B · 56'):'—')}</span></td>
-     <td>${r.shown?(r.fam[0]==='lpg'?`<label style="display:inline-flex;gap:4px;align-items:center;font-size:12px">${esc(T('عامل 54E','54E factor'))} <input type="number" id="fu-lpg" min="0.8" max="1.2" step="0.0001" value="${esc(U.lpgVcf?String(U.lpgVcf):'')}" placeholder="${esc(T('بلا تصحيح','none'))}" style="width:90px"></label>`:`<input type="number" min="-18" max="90" step="0.05" data-fu-t="${esc(r.c)}" value="${esc(U.temps[r.c]!=null?String(U.temps[r.c]):'')}" placeholder="${esc(String(U.temp))}" style="width:80px" aria-label="${esc(T('درجة الحرارة','Temperature'))}">`):`<span class="muted">${esc(T('حسب النوع','by type'))}</span>`}</td><td>${src(r)}</td></tr>`}).join('')}
-   <tr><td><input type="text" id="fu-new-c" placeholder="${esc(T('رمز جديد','new code'))}" style="width:110px"></td><td><input type="text" id="fu-new-n" placeholder="${esc(T('اسم المنتج','product name'))}"></td><td><input type="number" id="fu-new-d" min="400" max="1200" step="0.1" placeholder="835" style="width:110px"></td><td></td><td></td><td></td><td></td></tr></tbody></table></div></section>
+   <div class="tablewrap" style="max-height:none;min-height:0;border:1px solid var(--line);border-radius:12px"><table class="fu-tb"><thead><tr><th class="nosort">${esc(T('رمز المنتج','Product code'))}</th><th class="nosort">${esc(T('المنتج','Product'))}</th><th class="nosort">${esc(T('الكثافة كغم/م³ عند 15°م','Density kg/m³ at 15 °C'))}</th><th class="nosort">${esc(T('المواصفة (حدود الكثافة)','Specification (density limits)'))}</th><th class="nosort">${esc(T('الجدول','Table'))}</th><th class="nosort">${esc(T('درجة الحرارة °م','Temperature °C'))}</th><th class="nosort">${esc(T('عامل التصحيح','Correction factor'))}</th><th class="nosort">${esc(T('المصدر','Source'))}</th></tr></thead>
+   <tbody>${rows.map(r=>{const sp=r.fam&&SPEC[r.fam[0]];return `<tr${r.shown?' class="fu-fam"':''}><td class="num">${r.shown?`<b>${esc(T('نوع','Type'))}</b> <small class="muted">${esc(r.shown)}</small>`:esc(r.c)}</td><td><b>${esc(r.n||'—')}</b></td><td><input type="number" min="400" max="1200" step="0.1" data-fu-d="${esc(r.c)}" value="${esc(String(r.d))}" style="width:90px" aria-label="${esc(T('الكثافة','Density'))}">${out(r)?` <span class="fu-pill bad">${esc(T('خارج المواصفة','outside spec'))}</span>`:''}</td>
+     <td><div class="fu-spec">${sp?`${esc(sp[2])} · <span>${sp[0]}–${sp[1]}</span>`:'—'}</div>${bar(r.fam,r.d)}</td><td><span class="fu-tbl">${esc(sp?(sp[3]==='54E'?'54E · GPA TP-27 · 56':'54B · 53B · 56'):'—')}</span></td>
+     <td>${r.shown?`<input type="number" min="-18" max="90" step="0.05" data-fu-t="${esc(r.c)}" value="${esc(U.temps[r.c]!=null?String(U.temps[r.c]):'')}" placeholder="${esc(String(U.temp))}" style="width:80px" aria-label="${esc(T('درجة الحرارة','Temperature'))}">`:`<span class="muted">${esc(T('حسب النوع','by type'))}</span>`}</td>
+     <td>${(()=>{const tt=r.shown?(U.temps[r.c]!=null?+U.temps[r.c]:+U.temp):(r.fam&&U.temps['@'+r.fam[0]]!=null?+U.temps['@'+r.fam[0]]:+U.temp);const c=r.d!==''?ctlFor(r.fam,+r.d,tt):null;
+       const val=c?`<b class="num" style="font-variant-numeric:tabular-nums">${c.f.toFixed(5)}</b> <small class="muted">${esc(T('عند '+tt+'°م','at '+tt+' °C'))}</small><br>${c.src==='auto'&&tt===15&&r.d!==''?`<div class="fu-ex">${esc(T('عند 30°م: ','at 30 °C: '))}<span class="num">${ctlFor(r.fam,+r.d,30).f.toFixed(5)}</span></div>`:''}<span class="fu-pill ${c.src==='cert'?'edit':c.src==='range'?'bad':'ok'}">${esc(c.src==='cert'?T('شهادة المورّد','certificate'):c.src==='range'?T('خارج مدى الجدول','outside table range'):T('تلقائي · جدول '+c.table,'auto · Table '+c.table))}</span>`:'—';
+       return val+(r.shown?`<div style="margin-top:6px;display:flex;flex-wrap:wrap;gap:4px;align-items:center;font-size:11.5px;color:var(--muted)">${esc(T('من الشهادة (اختياري)','from certificate (optional)'))} <input type="number" min="0.8" max="1.2" step="0.00001" data-fu-c="${esc(r.c)}"${r.fam[0]==='lpg'?' id="fu-lpg"':''} value="${esc(U.cert[r.c]?String(U.cert[r.c]):'')}" placeholder="${esc(T('تلقائي','auto'))}" style="width:84px" aria-label="${esc(T('عامل الشهادة','Certificate factor'))}"></div>`:'')})()}</td><td>${src(r)}</td></tr>`}).join('')}
+   <tr><td><input type="text" id="fu-new-c" placeholder="${esc(T('رمز جديد','new code'))}" style="width:110px"></td><td><input type="text" id="fu-new-n" placeholder="${esc(T('اسم المنتج','product name'))}"></td><td><input type="number" id="fu-new-d" min="400" max="1200" step="0.1" placeholder="835" style="width:110px"></td><td></td><td></td><td></td><td></td><td></td></tr></tbody></table></div></section>
    <div class="fu-foot"><span class="muted" style="font-size:12px;font-weight:500">${esc(T('كل تعديل يُسجَّل في سجل التدقيق بالقيم الجديدة واسم من عدّلها.','Every change is written to the audit log with the new values and who made it.'))}</span><span><span id="fu-msg" class="muted" style="font-size:12.5px;margin-inline-end:10px"></span><button type="button" class="btn primary" data-fu="save">${esc(T('حفظ الإعدادات','Save settings'))}</button></span></div>
   </div></div>`}
 /* live converter + 54B reference column */
@@ -268,22 +312,24 @@ function conv(){const P=document.getElementById('fu-panel');if(!P||!document.get
   const W=document.getElementById('fu-c-warn'),O=document.getElementById('fu-c-out'),TR=document.getElementById('fu-c-trace');
   const fail=m=>{O.innerHTML='';TR.textContent='';W.hidden=false;W.textContent=m};
   if(!(q>=0))return fail(T('أدخل الكمية','Enter a quantity'));if(!(t>=-18&&t<=90))return fail(T('درجة الحرارة بين −18 و90°م','Temperature must be between −18 and 90 °C'));if(!(d>=400&&d<=1200))return fail(T('الكثافة بين 400 و1200 كغم/م³','Density must be between 400 and 1200 kg/m³'));
-  const ctl=lpg?(+U.lpgVcf>0?+U.lpgVcf:1):vcf(d,t);const md=massDensity(d),air=U.basis!=='vacuum';
+  const f0=FAM.find(x=>'@'+x[0]===fam)||null;const C=ctlFor(f0,d,t),ctl=C.f;const md=massDensity(d),air=U.basis!=='vacuum';
+  const tabName=C.table==='54E'?'Table 54E · GPA TP-27':'Table 54B · ASTM D1250';const srcTxt=C.src==='cert'?T('من شهادة المورّد','supplier certificate'):C.src==='range'?T('خارج مدى الجدول','outside table range'):T('محسوب تلقائيًا','computed automatically');
   let v15,vObs;if(u==='T'){v15=q*1000/md;vObs=v15/ctl}else{vObs=u==='L'?q/1000:q;v15=vObs*ctl}
   const tAir=v15*(d-1.1)/1000,tVac=v15*d/1000;const f=FAM.find(x=>'@'+x[0]===fam),sp=f&&SPEC[f[0]];
   const tile=(k,lab,val,unit)=>`<div class="fu-t${k?' key':''}"><small>${esc(lab)}</small><b>${esc(val)}</b><em>${esc(unit)}</em></div>`;
-  O.innerHTML=tile(0,T('الحجم المقروء','Observed volume'),nf(vObs*1000,0),T('لتر عند '+t+'°م','litres at '+t+' °C'))+tile(0,T('عامل التصحيح','Correction factor'),ctl.toFixed(5),lpg?T('جدول 54E (من المورّد)','Table 54E (supplier)'):'CTL · Table 54B')
+  O.innerHTML=tile(0,T('الحجم المقروء','Observed volume'),nf(vObs*1000,0),T('لتر عند '+t+'°م','litres at '+t+' °C'))+tile(0,T('عامل التصحيح','Correction factor'),ctl.toFixed(5),srcTxt+' · '+tabName)
    +tile(1,T('الحجم القياسي','Standard volume'),nf(v15,3),T('م³ عند 15°م','m³ at 15 °C'))+tile(0,T('اللترات القياسية','Standard litres'),nf(v15*1000,0),T('لتر عند 15°م','litres at 15 °C'))
    +tile(air,T('طن متري في الهواء','Metric tonnes in air'),nf(tAir,3),'Table 56')+tile(!air,T('طن في الفراغ','Tonnes in vacuum'),nf(tVac,3),T('كتلة حقيقية','true mass'));
-  TR.textContent=u==='T'?`V15 = ${nf(q,3)} t × 1000 ÷ ${air?`(${d.toFixed(1)} − 1.1)`:d.toFixed(1)} = ${nf(v15,3)} m³   ·   Vobs = V15 ÷ CTL(${d.toFixed(1)}, ${t} °C) = ${nf(v15,3)} ÷ ${ctl.toFixed(5)} = ${nf(vObs,3)} m³`
-   :`V15 = ${nf(vObs,3)} m³ × CTL(${d.toFixed(1)}, ${t} °C) ${ctl.toFixed(5)} = ${nf(v15,3)} m³   ·   t(air) = V15 × (${d.toFixed(1)} − 1.1) ÷ 1000 = ${nf(tAir,3)}`;
-  const w=[];if(lpg&&!(+U.lpgVcf>0))w.push(T('الغاز المسال لا يُصحَّح بجدول 54B؛ أدخل عامل 54E من شهادة المورّد في جدول الكثافات.','LPG is not corrected with Table 54B; enter the 54E factor from the supplier’s certificate in the density table.'));
-  if(!lpg&&rho60(d)<RHO_MIN)w.push(T('الكثافة أقل من مدى جدول 54B (611.16)، فلا يُطبَّق تصحيح.','Density below the Table 54B range (611.16): no correction applied.'));
+  TR.textContent=u==='T'?`V15 = ${nf(q,3)} t × 1000 ÷ ${air?`(${d.toFixed(1)} − 1.1)`:d.toFixed(1)} = ${nf(v15,3)} m³   ·   Vobs = V15 ÷ CTL[${C.table}, ${C.src==='cert'?'certificate':'auto'}](${d.toFixed(1)}, ${t} °C) = ${nf(v15,3)} ÷ ${ctl.toFixed(5)} = ${nf(vObs,3)} m³`
+   :`V15 = ${nf(vObs,3)} m³ × CTL[${C.table}, ${C.src==='cert'?'certificate':'auto'}](${d.toFixed(1)}, ${t} °C) ${ctl.toFixed(5)} = ${nf(v15,3)} m³   ·   t(air) = V15 × (${d.toFixed(1)} − 1.1) ÷ 1000 = ${nf(tAir,3)}`;
+  const w=[];if(C.src==='range')w.push(C.table==='54E'?T('الكثافة أو الحرارة خارج مدى جدول 54E (نحو 350–688 كغم/م³ عند 15°م ودون الحرارة الحرجة)، فلم يُطبَّق تصحيح.','Density or temperature outside the Table 54E range (about 350–688 kg/m³ at 15 °C, below the critical point): no correction applied.'):T('الكثافة خارج مدى جدول 54B (611–1163 كغم/م³)، فلم يُطبَّق تصحيح.','Density outside the Table 54B range (611–1163 kg/m³): no correction applied.'));
+  if(C.src==='cert')w.push(T('يُستعمل عامل شهادة المورّد المدخل لهذا النوع بدل الحساب التلقائي؛ امسحه من جدول الكثافات للعودة إلى الحساب.','The supplier-certificate factor entered for this type is used instead of the computed one; clear it in the density table to return to the computed factor.'));
   if(sp&&(d<sp[0]||d>sp[1]))w.push(T(`الكثافة خارج حدود ${sp[2]} (${sp[0]}–${sp[1]})`,`Density outside ${sp[2]} limits (${sp[0]}–${sp[1]})`));
   W.hidden=!w.length;W.textContent=w.join(' ');
   const VT=document.getElementById('fu-v-tb'),VS=document.getElementById('fu-v-sub');const temps=[0,5,10,15,20,25,30,35,40,45,50];if(Math.round(t*20)/20!==t||!temps.includes(t))temps.push(t);temps.sort((a,b)=>a-b);
-  VS.textContent=lpg?T('الغاز المسال: جدول 54E خارج هذا الجدول','LPG: Table 54E, outside this table'):T(`ρ15 = ${d.toFixed(1)} كغم/م³ · ρ60 = ${rho60(d).toFixed(2)}`,`ρ15 = ${d.toFixed(1)} kg/m³ · ρ60 = ${rho60(d).toFixed(2)}`);
-  VT.innerHTML=`<thead><tr><th>t °C</th><th>CTL</th><th>L15 / 1000 L</th></tr></thead><tbody>${lpg?'':temps.map(x=>{const c=vcf(d,x);return `<tr${x===t?' class="on"':''}><td>${x.toFixed(x%1?2:1)}</td><td>${c.toFixed(5)}</td><td>${nf(c*1000,1)}</td></tr>`}).join('')}</tbody>`}
+  const E=C.table==='54E';const VH=document.getElementById('fu-v-h');if(VH)VH.textContent=E?T('جدول 54E: عامل التصحيح (الغاز المسال)','Table 54E: correction factor (LPG)'):T('جدول 54B: عامل التصحيح','Table 54B: correction factor');
+  VS.textContent=E?T(`ρ15 = ${d.toFixed(1)} كغم/م³ · الكثافة النسبية عند 60°ف = ${(gamma60E(d)||0).toFixed(5)} · GPA TP-27`,`ρ15 = ${d.toFixed(1)} kg/m³ · RD60 = ${(gamma60E(d)||0).toFixed(5)} · GPA TP-27`):T(`ρ15 = ${d.toFixed(1)} كغم/م³ · ρ60 = ${rho60(d).toFixed(2)}`,`ρ15 = ${d.toFixed(1)} kg/m³ · ρ60 = ${rho60(d).toFixed(2)}`);
+  VT.innerHTML=`<thead><tr><th>t °C</th><th>CTL</th><th>L15 / 1000 L</th></tr></thead><tbody>${temps.map(x=>{const c=E?vcfE(d,x):vcf(d,x);return `<tr${x===t?' class="on"':''}><td>${x.toFixed(x%1?2:1)}</td><td>${c.toFixed(5)}</td><td>${nf(c*1000,1)}</td></tr>`}).join('')}</tbody>`}
 document.addEventListener('input',e=>{if(!e.target.closest||!e.target.closest('#fu-panel .fu-cin'))return;if(e.target.id==='fu-c-p'){const o=e.target.selectedOptions[0];if(o&&o.dataset.d)document.getElementById('fu-c-d').value=o.dataset.d}conv()});
 document.addEventListener('change',e=>{if(e.target&&e.target.id==='fu-c-p'){const o=e.target.selectedOptions[0];if(o&&o.dataset.d)document.getElementById('fu-c-d').value=o.dataset.d;conv()}});
 if(typeof MutationObserver!=='undefined'&&typeof document!=='undefined'&&document.documentElement)new MutationObserver(()=>{const o=document.getElementById('fu-c-out');if(o&&!o.dataset.ready){o.dataset.ready='1';conv()}}).observe(document.documentElement,{childList:true,subtree:true});
@@ -296,12 +342,12 @@ document.addEventListener('click',async e=>{const b=e.target.closest('[data-fu="
   if(nc.trim()&&nd>=400&&nd<=1200){dens[nc.trim()]=Math.round(nd*10)/10;if(nn.trim())U.names[nc.trim()]=nn.trim().slice(0,80)}else if(nc.trim()){bad=nc}
   const temps={};let badT='';document.querySelectorAll('#fu-panel [data-fu-t]').forEach(i=>{if(i.value==='')return;const v=parseFloat(i.value);if(!(v>=-18&&v<=90)){badT=i.dataset.fuT;return}temps[i.dataset.fuT]=v});
   const gt=parseFloat((document.getElementById('fu-temp')||{}).value);if(!(gt>=-18&&gt<=90))badT=badT||'general';
-  const basis=(document.getElementById('fu-basis')||{}).value||U.basis;const li=document.getElementById('fu-lpg');const lv=li&&li.value!==''?parseFloat(li.value):null;
+  const basis=(document.getElementById('fu-basis')||{}).value||U.basis;const cert={};let badC='';document.querySelectorAll('#fu-panel [data-fu-c]').forEach(i=>{if(i.value==='')return;const v=parseFloat(i.value);if(!(v>0.8&&v<1.2)){badC=i.dataset.fuC;return}cert[i.dataset.fuC]=Math.round(v*100000)/100000});
   if(badT){msg.style.color='var(--crit)';msg.textContent=T('درجة الحرارة يجب أن تكون بين −18 و90°م','Temperature must be between −18 and 90 °C');return}
   if(bad){msg.style.color='var(--crit)';msg.textContent=T(`الكثافة يجب أن تكون بين 400 و1200 كغم/م³ (${bad})`,`Density must be between 400 and 1200 kg/m³ (${bad})`);return}
-  if(lv!=null&&!(lv>0.8&&lv<1.2)){msg.style.color='var(--crit)';msg.textContent=T('عامل الغاز المسال يجب أن يكون بين 0.8 و1.2','The LPG factor must be between 0.8 and 1.2');return}
+  if(badC){msg.style.color='var(--crit)';msg.textContent=T('عامل الشهادة يجب أن يكون بين 0.8 و1.2','The certificate factor must be between 0.8 and 1.2');return}
   b.disabled=true;msg.style.color='';msg.textContent=T('جارٍ الحفظ…','Saving…');
-  try{await save(dens,temps,gt,basis,lv);msg.textContent=T('تم الحفظ، وتُعاد قراءة اللوحات بالإعدادات الجديدة','Saved; the dashboards now use the new settings')}catch(err){msg.style.color='var(--crit)';msg.textContent=T('تعذّر الحفظ: ','Could not save: ')+(err.message||'')}b.disabled=false});
+  try{await save(dens,temps,gt,basis,cert);msg.textContent=T('تم الحفظ، وتُعاد قراءة اللوحات بالإعدادات الجديدة','Saved; the dashboards now use the new settings')}catch(err){msg.style.color='var(--crit)';msg.textContent=T('تعذّر الحفظ: ','Could not save: ')+(err.message||'')}b.disabled=false});
 if(window.I18N&&I18N.add)I18N.add({'وحدات الكميات':'Quantity units'});
-window.FuelUnits={M3,kind,family,density,toM3,convert,vcf,vcf1980,ctl54B,rho60,density15From,massDensity,tempFor,isService,normalize,explain,seen,load,save,panel,state:U,families:FAM,spec:SPEC,calcVersion:CALC_VERSION};
+window.FuelUnits={M3,kind,family,density,toM3,convert,vcf,vcfE,ctlFor,tableOf,gamma60E,ctl54E,vcf1980,ctl54B,rho60,density15From,massDensity,tempFor,isService,normalize,explain,seen,load,save,panel,state:U,families:FAM,spec:SPEC,calcVersion:CALC_VERSION};
 })();

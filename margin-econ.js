@@ -152,13 +152,13 @@ const MONTHLY=['recv','dep','stock','sales','sub','opex','ar'];
 /* ---------- units: quantities to m³ at 15 °C, prices per m³ ---------- */
 function refMap(prods){return new Map((prods||[]).map(x=>[x.p,x]))}
 function dens(p,pn,RP){const x=RP.get(p);if(x&&x.d15>0)return +x.d15;const F=window.FuelUnits;if(F&&F.density){const d=F.density(p,pn||(x&&x.pn));if(d&&d.d)return d.d}return null}
-function vcfOk(p,pn,RP){const x=RP.get(p)||{};const c=(window.norm?norm(String(x.cat||'')):String(x.cat||'')).toLowerCase();if(/زيوت|شحوم|اسفلت|أسفلت|غاز|lpg|lube|grease|asphalt|bitum/.test(c))return false;
-  const F=window.FuelUnits;const f=F&&F.family?F.family(p,pn||x.pn):null;return !(f&&f[0]==='lpg')}
+function vcfOk(p,pn,RP){const x=RP.get(p)||{};const c=(window.norm?norm(String(x.cat||'')):String(x.cat||'')).toLowerCase();if(/زيوت|شحوم|اسفلت|أسفلت|lube|grease|asphalt|bitum/.test(c))return false;return true}
 function kindOf(u){const s=String(u||'').trim();if(!s)return '';if(/برميل|bbl|barrel/i.test(s))return 'BBL';const F=window.FuelUnits;return F&&F.kind?F.kind(s):''}
 /* returns {q (m³ at 15 °C), vf (factor), bad} */
 function qM3(q,u,p,pn,tc,RP){const n=num(q);if(n==null)return null;const uu=String(u||'').trim()||(RP.get(p)||{}).u||'م³';const k=kindOf(uu);const d=dens(p,pn,RP);
   if(k==='M3'||k==='L'||k==='BBL'){let v=k==='L'?n/1000:k==='BBL'?n*0.158987:n;const t=num(tc);let vf=1;
-    if(t!=null&&t!==15&&d&&vcfOk(p,pn,RP)&&window.FuelUnits&&FuelUnits.vcf)vf=FuelUnits.vcf(d,t);return {q:v*vf,vf}}
+    /* CTL to 15 °C: Table 54B for refined products, 54E for LPG (or the supplier-certificate factor), FuelUnits.ctlFor */
+    if(t!=null&&t!==15&&d&&vcfOk(p,pn,RP)&&window.FuelUnits){const F=FuelUnits;vf=F.ctlFor?F.ctlFor(F.family(p,pn||(RP.get(p)||{}).pn)||(/غاز|lpg/i.test(String((RP.get(p)||{}).cat||''))?F.families.find(x=>x[0]==='lpg'):null),d,t).f:F.vcf(d,t)}return {q:v*vf,vf}}
   /* tonnes → standard m³ per ASTM D1250 Table 56 (in air by default; Settings ← «وحدات الكميات») */
   if(k==='T'||k==='KG'){if(!d)return {q:n,bad:'dens'};const md=mD(d);return {q:k==='T'?n*1000/md:n/md,vf:1}}
   return {q:n,bad:'unit'}}
