@@ -146,7 +146,7 @@ window.__biParseCsv=parseCsv;
 
 /* ---------- decorate the Excel buttons ---------- */
 let seq=0;
-const isExcel=b=>/excel/i.test(b.textContent||'')||b.dataset.dt==='xlsx-tasks'||b.dataset.act==='export-all';
+const isExcel=b=>/excel/i.test(b.textContent||'')||b.dataset.dt==='xlsx-tasks'||b.dataset.act==='export-all'||!!b.querySelector('#imp-file');
 function decorate(){
   const roots=[document.getElementById('view'),document.getElementById('drawer-root'),document.getElementById('dlg')].filter(Boolean);
   roots.forEach(root=>root.querySelectorAll('.btn:not([data-bi-done]):not([data-bi])').forEach(b=>{

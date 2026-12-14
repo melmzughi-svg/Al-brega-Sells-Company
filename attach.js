@@ -96,7 +96,7 @@ async function compressImage(blob,name){
 
 /* ---------------- attachment field ---------------- */
 const ST=new Map();let seq=0;
-function kind(a){const t=(a.type||'').toLowerCase(),n=(a.name||'').toLowerCase();if(t.includes('pdf')||n.endsWith('.pdf'))return 'pdf';if(t.startsWith('image/'))return 'img';if(/\.(docx?|rtf|odt)$/.test(n)||t.includes('word'))return 'doc';if(/\.(xlsx?|csv|ods)$/.test(n)||t.includes('sheet')||t.includes('excel'))return 'xls';return 'file'}
+function kind(a){const t=(a.type||'').toLowerCase(),n=(a.name||'').toLowerCase();if(t.includes('pdf')||n.endsWith('.pdf'))return 'pdf';if(t.startsWith('image/'))return 'img';if(/\.(docx?|rtf|odt|pptx?|odp)$/.test(n)||t.includes('word')||t.includes('presentation'))return 'doc';if(/\.(xlsx?|xlsm|xlsb|csv|ods|et)$/.test(n)||t.includes('sheet')||t.includes('excel'))return 'xls';return 'file'}
 const KLAB={pdf:'PDF',img:'IMG',doc:'DOC',xls:'XLS',file:'FILE'};
 const pagesTxt=n=>EN()?`${n} page${n>1?'s':''}`:(n===1?'صفحة واحدة':n===2?'صفحتان':n<=10?`${n} صفحات`:`${n} صفحة`);
 function itemHTML(a,key,ro){
@@ -139,7 +139,7 @@ async function addBlobs(key,items){
   if(ok&&s.onChange){try{await s.onChange(s.list.map(clean))}catch(e){say(tr('تعذّر حفظ المرفقات','Could not save attachments'))}}
   if(ok)say(ok>1?tr(`تم إرفاق ${ok} ملفات`,`${ok} files attached`):tr('تم إرفاق الملف','File attached'));
 }
-function pickFiles(key){const i=document.createElement('input');i.type='file';i.multiple=true;i.accept='.pdf,image/*,.doc,.docx,.xls,.xlsx,.csv,.txt';
+function pickFiles(key){const i=document.createElement('input');i.type='file';i.multiple=true; /* every file type is accepted as an attachment; the size limit is checked on upload */
   i.onchange=()=>{const f=[...i.files];if(f.length)addBlobs(key,f.map(x=>({blob:x,name:x.name})))};i.click()}
 document.addEventListener('click',async e=>{
   const b=e.target.closest('[data-att-act]');if(!b)return;e.preventDefault();const key=b.dataset.key,s=ST.get(key);if(!s)return;const act=b.dataset.attAct;
@@ -166,7 +166,8 @@ function viewer(list,i){
     VD.addEventListener('click',async e=>{const b=e.target.closest('[data-v]');if(e.target===VD){VD.close();return}if(!b)return;const a=V.list[V.i];
       if(b.dataset.v==='x')VD.close();else if(b.dataset.v==='prev')vgo(-1);else if(b.dataset.v==='next')vgo(1);
       else if(b.dataset.v==='dl'){try{saveBlob(await getBlob(a),a.name)}catch(err){say(err.message)}}
-      else if(b.dataset.v==='tab'&&V.url)window.open(V.url,'_blank','noopener');
+      /* only PDF and plain pictures open in a tab; any other type (HTML, SVG, scripts…) is downloaded, never run from this site */
+      else if(b.dataset.v==='tab'&&V.url){if(kind(a)==='pdf'||/^image\/(jpeg|png|webp|gif|bmp)$/i.test(a.type||''))window.open(V.url,'_blank','noopener');else{try{saveBlob(await getBlob(a),a.name)}catch(err){say(err.message)}}}
       else if(b.dataset.v==='zoom')b.closest('.attv-body').classList.toggle('z')})}
   V.list=list;V.i=i;if(!VD.open)VD.showModal();vshow();
 }

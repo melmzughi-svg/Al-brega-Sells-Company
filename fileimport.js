@@ -10,6 +10,9 @@
      PDF  → .pdf printed reports, rebuilt from the text layer (pdf.js, loaded on demand); a scan (no text layer) goes to
             the text recogniser with its compulsory review window (ocrimport.js)
      image → .jpg .png .webp .bmp .gif photos or scanner pictures of a report: text recogniser and review (ocrimport.js)
+     documents → the tables inside Word .docx, PowerPoint .pptx, OpenDocument text and slides .odt .odp, and .rtf
+     other → dBase / FoxPro .dbf, any XML that holds records, Markdown tables .md, and .zip or .gz archives that hold
+            any of the types above (each file inside becomes its own sheets)
    FileImport.readGrids(file) → [{name, grid}] where grid is rows of cells: number, string, boolean, or {serial:n}
    for a date-formatted cell (Excel serial day, 1900 system). FileImport.readWorkbook(file) → {SheetNames, rows(name)}
    with the first row as the header (dates as yyyy-mm-dd). Errors are thrown with a clear message in the page language. */
@@ -17,9 +20,10 @@
 (function(){
 const EN=()=>{if(window.I18N&&I18N.lang)return I18N.lang==='en';try{return localStorage.getItem('cm_lang')==='en'}catch(e){return false}};
 const tr=(ar,en)=>EN()&&en?en:ar;
-const ACCEPT='.xlsx,.xlsm,.xltx,.xltm,.xlsb,.xls,.xlt,.et,.ett,.ods,.ots,.fods,.csv,.tsv,.tab,.txt,.htm,.html,.xml,.json,.pdf,.jpg,.jpeg,.png,.webp,.bmp,.gif,'+
-  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel,application/vnd.oasis.opendocument.spreadsheet,text/csv,text/tab-separated-values,application/pdf,image/jpeg,image/png,image/webp';
-const LIST='Excel (xlsx · xlsm · xlsb · xls) · WPS (et · ett) · OpenDocument (ods) · PDF (also scanned) · JPG · PNG · CSV · TSV · TXT · HTML · XML · JSON';
+const ACCEPT='.xlsx,.xlsm,.xltx,.xltm,.xlsb,.xls,.xlt,.et,.ett,.ods,.ots,.fods,.csv,.tsv,.tab,.txt,.htm,.html,.xml,.json,.pdf,.jpg,.jpeg,.png,.webp,.bmp,.gif,.docx,.pptx,.odt,.odp,.rtf,.dbf,.md,.markdown,.zip,.gz,'+
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel,application/vnd.oasis.opendocument.spreadsheet,text/csv,text/tab-separated-values,application/pdf,image/jpeg,image/png,image/webp,'+
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.openxmlformats-officedocument.presentationml.presentation,application/zip';
+const LIST='Excel (xlsx · xlsm · xlsb · xls) · WPS (et · ett) · OpenDocument (ods · odt · odp) · Word (docx · rtf) · PowerPoint (pptx) · PDF (also scanned) · JPG · PNG · CSV · TSV · TXT · Markdown · HTML · XML · JSON · dBase (dbf) · ZIP';
 const MAX=200*1024*1024,MAX_CELLS=5e6;
 const fail=(ar,en)=>{const e=new Error(tr(ar,en));e.importError=true;return e};
 const unsupported=()=>fail('صيغة الملف غير مدعومة. الصيغ المقبولة: '+LIST+'. افتح الملف في Excel أو WPS واحفظه بإحدى هذه الصيغ ثم أعد المحاولة.','This file type is not supported. Accepted: '+LIST+'. Open the file in Excel or WPS, save it in one of these formats and try again.');
@@ -371,13 +375,134 @@ async function readPdf(buf,base){let lib;try{lib=await pdfjs()}catch(e){throw fa
   finally{try{doc.destroy()}catch(e){}}}
 
 /* ---------- entry points ---------- */
+/* ---------- tables inside documents and slides (.docx .pptx .odt .odp .rtf) ---------- */
+const noTable=()=>fail('لم أجد جدولًا داخل هذا المستند. الاستيراد يقرأ الجداول فقط: ضع البيانات في جدول داخل المستند، أو احفظها بصيغة Excel أو CSV.','No table found in this document. The import reads tables only: put the data in a table, or save it as Excel or CSV.');
+const kidsOf=(n,name)=>[...n.children].filter(c=>c.localName===name);
+/* the text of a Word block: runs joined, a new line between paragraphs, nested tables left out */
+function wText(node){let s='';const walk=n=>{for(const c of n.children){const l=c.localName;
+  if(l==='t')s+=c.textContent;else if(l==='tab')s+=' ';else if(l==='br'||l==='cr')s+='\n';
+  else if(l==='p'){if(s&&!s.endsWith('\n'))s+='\n';walk(c)}
+  else if(l!=='tbl'&&l!=='del'&&l!=='instrText'&&l!=='rPr'&&l!=='pPr'&&l!=='tcPr')walk(c)}};walk(node);return s.replace(/ /g,' ').trim()}
+async function readDocx(z){const d=XP(await z.text('word/document.xml'));const body=d.getElementsByTagNameNS('http://schemas.openxmlformats.org/wordprocessingml/2006/main','body')[0];if(!body)throw damaged();
+  const out=[];let last='';
+  const scan=parent=>{for(const el of parent.children){
+    if(el.localName==='p'){const t=wText(el);if(t)last=t}
+    else if(el.localName==='sdt'){const c=kidsOf(el,'sdtContent')[0];if(c)scan(c)}
+    else if(el.localName==='tbl'){const grid=[];
+      const rows=[];kidsOf(el,'tr').forEach(r=>rows.push(r));kidsOf(el,'sdt').forEach(s=>{const c=kidsOf(s,'sdtContent')[0];if(c)kidsOf(c,'tr').forEach(r=>rows.push(r))});
+      rows.forEach(tr=>{const row=[];kidsOf(tr,'tc').forEach(tc=>{row.push(wText(tc));const pr=kidsOf(tc,'tcPr')[0];const gs=pr&&kidsOf(pr,'gridSpan')[0];
+        const n=gs?Math.min(+(gs.getAttribute('w:val')||gs.getAttribute('val')||1),200):1;for(let k=1;k<n;k++)row.push('')});grid.push(row)});
+      out.push({name:last&&last.length<=50&&!/\n/.test(last)?last:('table'+(out.length+1)),grid:trimGrid(grid),text:true});last=''}}};
+  scan(body);if(!out.length)throw noTable();return out}
+async function readPptx(z){const A='http://schemas.openxmlformats.org/drawingml/2006/main';
+  const num=n=>+(n.match(/slide(\d+)\.xml$/)||[0,0])[1];const slides=z.names.filter(n=>/^ppt\/slides\/slide\d+\.xml$/.test(n)).sort((a,b)=>num(a)-num(b));
+  const para=el=>[...el.getElementsByTagNameNS(A,'p')].map(p=>[...p.children].map(c=>c.localName==='r'||c.localName==='fld'?[...c.getElementsByTagNameNS(A,'t')].map(t=>t.textContent).join(''):c.localName==='br'?'\n':'').join('')).join('\n').trim();
+  const out=[],byKey=new Map();
+  for(const s of slides){const d=XP(await z.text(s));
+    const sp=[...d.getElementsByTagName('*')].find(e=>e.localName==='sp'&&para(e));const title=sp?para(sp):'';
+    [...d.getElementsByTagNameNS(A,'tbl')].forEach(tb=>{const grid=[];
+      kidsOf(tb,'tr').forEach(tr=>{const row=[];kidsOf(tr,'tc').forEach(tc=>row.push(tc.getAttribute('hMerge')||tc.getAttribute('vMerge')?'':para(tc)));grid.push(row)});
+      if(!grid.length)return;const name=title&&title.length<=60&&!/\n/.test(title)?title:('slide'+num(s));const key=name+'\u0001'+JSON.stringify(grid[0]);
+      /* a long table continued over several slides repeats its header: the parts are joined again */
+      const prev=byKey.get(key);if(prev){grid.slice(1).forEach(r=>prev.grid.push(r));return}
+      const sh={name,grid,text:true};byKey.set(key,sh);out.push(sh)})}
+  if(!out.length)throw noTable();out.forEach(s=>{s.grid=trimGrid(s.grid)});
+  const used=[];out.forEach(s=>{while(used.includes(s.name))s.name+='_';used.push(s.name)});return out}
+/* Rich Text Format: cells end with \cell and rows with \row; text is in the document code page or \uN */
+function rtfGrids(u8,name){let s='';for(let i=0;i<u8.length;i+=8192)s+=String.fromCharCode.apply(null,u8.subarray(i,i+8192));
+  const cpm=s.match(/\\ansicpg(\d+)/);let dec;try{dec=new TextDecoder(cpm?'windows-'+cpm[1]:'windows-1252')}catch(e){dec=new TextDecoder('windows-1256')}
+  const SKIP=/^(fonttbl|colortbl|stylesheet|info|pict|object|header|footer|headerl|headerr|headerf|footerl|footerr|footerf|footnote|themedata|colorschememapping|datastore|latentstyles|listtable|listoverridetable|rsidtbl|generator|xmlnstbl|fldinst|pntext|listtext|shpinst|nonshppict)$/;
+  const rows=[];let row=[],cell='',bytes=[],depth=0,skip=-1,uc=1,ucSkip=0,i=0;const ucs=[];const n=s.length;
+  const flush=()=>{if(bytes.length){cell+=dec.decode(new Uint8Array(bytes));bytes=[]}};
+  while(i<n){const c=s[i];
+    if(c==='{'){depth++;ucs.push(uc);i++;if(skip<0&&s[i]==='\\'&&s[i+1]==='*')skip=depth;continue}
+    if(c==='}'){if(skip===depth)skip=-1;depth--;uc=ucs.length?ucs.pop():1;i++;continue}
+    if(c==='\\'){const nx=s[i+1];
+      if(nx==="'"){const h=parseInt(s.substr(i+2,2),16);i+=4;if(ucSkip>0){ucSkip--;continue}if(skip<0&&!isNaN(h))bytes.push(h);continue}
+      if(nx==='\\'||nx==='{'||nx==='}'){i+=2;if(skip<0){flush();cell+=nx}continue}
+      if(nx==='~'){i+=2;if(skip<0){flush();cell+=' '}continue}
+      const m=/^\\([a-zA-Z]+)(-?\d+)? ?/.exec(s.substr(i,48));if(!m){i+=2;continue}
+      i+=m[0].length;const w=m[1],p=m[2]==null?null:+m[2];
+      if(skip>=0)continue;if(SKIP.test(w)){skip=depth;continue}
+      if(w==='uc')uc=p==null?1:p;
+      else if(w==='u'&&p!=null){flush();cell+=String.fromCharCode(p<0?p+65536:p);ucSkip=uc}
+      else if(w==='cell'||w==='nestcell'){flush();row.push(cell.replace(/\s+$/,'').replace(/^\s+/,''));cell=''}
+      else if(w==='row'||w==='nestrow'){if(row.length)rows.push(row);row=[];cell=''}
+      else if(w==='trowd'){if(!row.length){bytes=[];cell=''}}
+      else if(w==='par'||w==='line'){flush();cell+='\n'}
+      else if(w==='tab'){flush();cell+=' '}
+      continue}
+    i++;if(c==='\r'||c==='\n')continue;if(ucSkip>0){ucSkip--;continue}
+    if(skip<0){const k=c.charCodeAt(0);if(k<128){flush();cell+=c}else bytes.push(k&255)}}
+  if(!rows.length)throw noTable();return [{name,grid:trimGrid(rows),text:true}]}
+
+/* ---------- dBase / FoxPro / Clipper table (.dbf) ---------- */
+const DBF_CP={0x01:'ibm437',0x02:'ibm850',0x03:'windows-1252',0x57:'windows-1252',0x58:'windows-1252',0x59:'windows-1252',0x64:'ibm852',0x65:'ibm866',0x66:'ibm865',0x68:'ibm864',0x7D:'windows-1255',0x7E:'windows-1256',0xC8:'windows-1250',0xC9:'windows-1251',0xCA:'windows-1254',0xCB:'windows-1253',0xCC:'windows-1257'};
+const isDbf=u8=>{if(u8.length<66)return false;const d=new DataView(u8.buffer,u8.byteOffset,u8.byteLength);const hs=d.getUint16(8,true),rs=d.getUint16(10,true);
+  return [0x02,0x03,0x04,0x05,0x30,0x31,0x32,0x43,0x63,0x83,0x8B,0x8C,0xCB,0xF5,0xFB].includes(u8[0])&&u8[1]<=200&&u8[2]>=1&&u8[2]<=12&&u8[3]>=1&&u8[3]<=31&&hs>=65&&hs<u8.length+1&&rs>=2&&(hs-1)%32<=8&&u8[hs-1]===0x0D};
+function readDbf(u8,name){const d=new DataView(u8.buffer,u8.byteOffset,u8.byteLength);const count=d.getUint32(4,true),hs=d.getUint16(8,true),rs=d.getUint16(10,true);
+  const fields=[];for(let o=32;o+32<=hs&&u8[o]!==0x0D;o+=32){let nm='';for(let i=0;i<11&&u8[o+i];i++)nm+=String.fromCharCode(u8[o+i]);fields.push({nm:nm.trim(),ty:String.fromCharCode(u8[o+11]).toUpperCase(),len:u8[o+16],dec:u8[o+17]})}
+  if(!fields.length)throw damaged();
+  /* text is in the code page named by the file, else UTF-8 when it is valid, else Arabic Windows */
+  let cp=DBF_CP[u8[29]]||'';const body=u8.subarray(hs);
+  if(!cp){try{new TextDecoder('utf-8',{fatal:true}).decode(body.subarray(0,Math.min(body.length,200000)));cp='utf-8'}catch(e){cp='windows-1256'}}
+  let dec;try{dec=new TextDecoder(cp)}catch(e){dec=new TextDecoder('windows-1256')}
+  const grid=[fields.map(f=>f.nm)];const n=Math.min(count,Math.floor(body.length/rs));
+  if(n*fields.length>MAX_CELLS)throw fail('الملف أكبر من أن يُقرأ في المتصفح. قسّمه إلى ملفات أصغر.','The file is too large to read in the browser. Split it into smaller files.');
+  for(let r=0;r<n;r++){let o=r*rs;if(body[o]===0x2A)continue;o++;const row=[];
+    for(const f of fields){const b=body.subarray(o,o+f.len);o+=f.len;let v;
+      if(f.ty==='N'||f.ty==='F'){const t=String.fromCharCode.apply(null,b).trim();v=t===''||isNaN(+t)?'':+t}
+      else if(f.ty==='D'){const t=String.fromCharCode.apply(null,b);const m=t.match(/^(\d{4})(\d{2})(\d{2})$/);v=m?{serial:serialOf(+m[1],+m[2],+m[3])}:''}
+      else if(f.ty==='L'){const t=String.fromCharCode(b[0]||32).toUpperCase();v='YT'.includes(t)?true:'NF'.includes(t)?false:''}
+      else if(f.ty==='I'&&f.len===4)v=new DataView(b.buffer,b.byteOffset,4).getInt32(0,true);
+      else if(f.ty==='B'&&f.len===8)v=new DataView(b.buffer,b.byteOffset,8).getFloat64(0,true);
+      else if(f.ty==='M'||f.ty==='G'||f.ty==='P')v='';
+      else v=dec.decode(b).replace(/\u0000/g,'').trim();
+      row.push(v)}
+    grid.push(row)}
+  return [{name,grid:trimGrid(grid)}]}
+
+/* ---------- any XML that holds records: the repeated elements become rows, their fields and attributes columns ---------- */
+function xmlRecords(text,name){const d=XP(text);const out=[];const taken=[];
+  const leafy=e=>e.children.length?[...e.children].every(c=>!c.children.length):e.attributes.length>0;
+  const walk=el=>{if(taken.some(t=>t.contains(el)))return;const by=new Map();[...el.children].forEach(k=>{if(!by.has(k.localName))by.set(k.localName,[]);by.get(k.localName).push(k)});
+    for(const [nm,arr] of by){if(arr.length<2||arr.filter(leafy).length<0.6*arr.length)continue;
+      const keys=[];const recs=arr.map(e=>{const o={};const put=(k,v)=>{if(!k)return;if(!keys.includes(k))keys.push(k);o[k]=o[k]==null?v:o[k]+'\n'+v};
+        [...e.attributes].forEach(a=>{if(!/^xmlns/.test(a.name))put(a.name,a.value)});
+        [...e.children].forEach(c=>{if(c.children.length)return;const k=c.getAttribute('name')||c.getAttribute('Name')||c.localName;put(k,c.textContent.trim())});
+        if(!e.children.length&&e.textContent.trim())put(nm,e.textContent.trim());return o});
+      if(keys.length){out.push({name:el.getAttribute('name')||el.getAttribute('Name')||nm,grid:trimGrid([keys,...recs.map(o=>keys.map(k=>o[k]==null?'':o[k]))]),text:true});arr.forEach(e=>taken.push(e))}}
+    [...el.children].forEach(walk)};
+  walk(d.documentElement);
+  if(!out.length)throw unsupported();const used=[];out.forEach(s=>{while(used.includes(s.name))s.name+='_';used.push(s.name)});return out}
+
+/* ---------- Markdown tables (| a | b | with a |---|---| line under the header) ---------- */
+const MD_RULE=/^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$/;
+const looksMd=text=>{const l=text.split(/\r\n|\n|\r/,400);return l.some((x,i)=>i>0&&/\|/.test(l[i-1])&&/\|/.test(x)&&MD_RULE.test(x))};
+function mdGrids(text,name){const lines=text.split(/\r\n|\n|\r/);const out=[];let title='';
+  const cells=l=>{l=l.trim().replace(/^\|/,'').replace(/\|$/,'');const r=[];let f='';for(let i=0;i<l.length;i++){if(l[i]==='\\'&&l[i+1]==='|'){f+='|';i++}else if(l[i]==='|'){r.push(f.trim());f=''}else f+=l[i]}r.push(f.trim());return r};
+  for(let i=0;i<lines.length;i++){const h=lines[i].match(/^\s*#{1,6}\s+(.*?)\s*#*\s*$/);if(h){title=h[1];continue}
+    if(/\|/.test(lines[i])&&i+1<lines.length&&/\|/.test(lines[i+1])&&MD_RULE.test(lines[i+1])){const grid=[cells(lines[i])];i+=2;while(i<lines.length&&/\|/.test(lines[i])&&lines[i].trim()){grid.push(cells(lines[i]));i++}i--;
+      out.push({name:title&&title.length<=50?title:(out.length?name+(out.length+1):name),grid:trimGrid(grid),text:true});title=''}}
+  const used=[];out.forEach(s=>{while(used.includes(s.name))s.name+='_';used.push(s.name)});return out}
+
+/* ---------- an archive (.zip) that holds data files: every readable file inside becomes one or more sheets ---------- */
+const INNER=/\.(xlsx|xlsm|xltx|xltm|xlsb|xls|xlt|et|ett|ods|ots|fods|csv|tsv|tab|txt|htm|html|xml|json|dbf|docx|pptx|odt|odp|rtf|md|markdown|pdf)$/i;
+async function readArchive(z,depth){
+  const inner=z.names.filter(n=>!/\/$/.test(n)&&!/^__MACOSX\//.test(n)&&!/(^|\/)[.~]/.test(n)&&INNER.test(n)&&!/(readme|اقرأني)/i.test(n)).slice(0,60);
+  if(!inner.length||depth>1)throw fail('الملف المضغوط لا يحتوي ملف بيانات يمكن قراءته (Excel أو CSV أو PDF أو غيرها).','The archive holds no data file that can be read (Excel, CSV, PDF or similar).');
+  const out=[];let firstErr=null;
+  for(const n of inner){const b=await z.bytes(n);if(!b||!b.length)continue;const fn=n.split('/').pop();const fb=fn.replace(/\.[^.]+$/,'');
+    try{const sh=await readAny(new File([b],fn),depth+1);sh.forEach(s=>{if(inner.length>1)s.name=sh.length===1?fb:fb+' · '+s.name;out.push(s)})}
+    catch(e){if(!firstErr)firstErr=e}}
+  if(!out.length)throw firstErr||unsupported();const used=[];out.forEach(s=>{while(used.includes(s.name))s.name+='_';used.push(s.name)});return out}
 const EXT=f=>(String(f&&f.name||'').match(/\.([a-z0-9]+)$/i)||['',''])[1].toLowerCase();
 /* a scan is read (and reviewed) once: a dashboard that reads the same file twice gets the reviewed table again */
 const SCANNED=new WeakMap();
 async function readGrids(file){
   if(file&&typeof file==='object'&&SCANNED.has(file))return SCANNED.get(file).map(s=>Object.assign({},s,{grid:s.grid.map(r=>r.slice())}));
   const out=await readAny(file);if(out.some(s=>s.ocr)&&file&&typeof file==='object')SCANNED.set(file,out);return out}
-async function readAny(file){
+async function readAny(file,depth){depth=depth||0;
   if(!file||!file.size)throw fail('الملف فارغ.','The file is empty.');
   if(file.size>MAX)throw fail('الملف أكبر من 200 ميغابايت. قسّمه إلى ملفات أصغر.','The file is over 200 MB. Split it into smaller files.');
   const ext=EXT(file);const buf=await file.arrayBuffer();const u8=new Uint8Array(buf);const base=String(file.name||'sheet').replace(/\.[^.]+$/,'')||'sheet';
@@ -390,9 +515,13 @@ async function readAny(file){
       if(has('xl/workbook.xml'))out=await readXlsx(z);
       else if(has('xl/workbook.bin'))out=await readXlsb(z);
       else if(has('content.xml')&&/spreadsheet/.test((await z.text('mimetype'))||'spreadsheet'))out=readOdsXml(await z.text('content.xml'));
+      else if(has('word/document.xml'))out=await readDocx(z);
+      else if(has('ppt/presentation.xml'))out=await readPptx(z);
+      else if(has('content.xml')&&/opendocument/.test((await z.text('mimetype'))||'')){out=readOdsXml(await z.text('content.xml')).filter(s=>s.grid.length);out.forEach(s=>{s.text=true});if(!out.length)throw noTable();
+        /* slides: a table continued over several slides repeats its header, so the parts are joined again */
+        if(/presentation/.test((await z.text('mimetype'))||'')){const m=[];out.forEach(s=>{const k=JSON.stringify(s.grid[0]);const p=m.find(x=>JSON.stringify(x.grid[0])===k);if(p)s.grid.slice(1).forEach(r=>p.grid.push(r));else m.push(s)});out=m}}
       else if(z.names.some(n=>/^Index\/.*\.iwa$/.test(n)))throw fail('ملفات Apple Numbers لا تُقرأ مباشرة. من Numbers اختر ملف ← تصدير إلى ← Excel، ثم استورد الملف الناتج.','Apple Numbers files cannot be read directly. In Numbers choose File → Export To → Excel, then import that file.');
-      else if(has('word/document.xml')||has('ppt/presentation.xml')||(has('content.xml')))throw fail('هذا مستند نصي أو عرض تقديمي وليس جدول بيانات. اختر ملف الجدول (Excel أو WPS أو CSV).','This is a document or presentation, not a spreadsheet. Choose the spreadsheet file (Excel, WPS or CSV).');
-      else throw unsupported();
+      else out=await readArchive(z,depth);
     }catch(e){if(e.importError)throw e;console.error(e);throw damaged()}}
   else if(u8[0]===0xD0&&u8[1]===0xCF&&u8[2]===0x11&&u8[3]===0xE0){let c;try{c=cfbStreams(buf)}catch(e){throw damaged()}
     const lower=c.names.map(x=>x.toLowerCase());
@@ -401,20 +530,28 @@ async function readAny(file){
     if(!wb){if(lower.includes('worddocument'))throw fail('هذا مستند Word وليس جدول بيانات.','This is a Word document, not a spreadsheet.');throw unsupported()}
     try{out=readBiff(wb)}catch(e){if(e.importError)throw e;console.error(e);throw damaged()}}
   else if(u8[0]===0x25&&u8[1]===0x50&&u8[2]===0x44&&u8[3]===0x46)out=await readPdf(buf,base);
+  else if(u8[0]===0x1F&&u8[1]===0x8B){
+    if(typeof DecompressionStream==='undefined'||depth>1)throw unsupported();
+    let inner;try{inner=new Uint8Array(await new Response(new Blob([u8]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer())}catch(e){throw damaged()}
+    return await readAny(new File([inner],String(file.name||'data').replace(/\.gz$/i,'')||'data'),depth+1)}
+  else if(isDbf(u8)&&(ext==='dbf'||!ext))out=readDbf(u8,base);
   else{
     /* binary that is none of the above (images, archives…) */
     if(window.OCRImport&&OCRImport.isImage(u8))return await OCRImport.readImage(file);
-    const bin=[[0x89,0x50,0x4E,0x47],[0xFF,0xD8,0xFF],[0x52,0x61,0x72,0x21],[0x37,0x7A,0xBC,0xAF],[0x1F,0x8B]];
+    const bin=[[0x89,0x50,0x4E,0x47],[0xFF,0xD8,0xFF],[0x52,0x61,0x72,0x21],[0x37,0x7A,0xBC,0xAF]];
     if(bin.some(m=>m.every((x,i)=>u8[i]===x)))throw unsupported();
     if(!wideText(u8)){let ctrl=0;const k=Math.min(u8.length,4000);for(let i=0;i<k;i++){const x=u8[i];if(x<9||(x>13&&x<32&&x!==27))ctrl++}if(ctrl>k*0.02)throw unsupported()}
     const text=decodeText(u8);
     const head=text.replace(/^﻿/,'').trimStart();
-    if(ext==='json'||/^[\[{]/.test(head)&&ext!=='csv'&&ext!=='txt'&&ext!=='tsv')out=jsonGrids(head,base);
+    if(/^\{\\rtf/.test(head))out=rtfGrids(u8,base);
+    else if(ext==='json'||/^[\[{]/.test(head)&&ext!=='csv'&&ext!=='txt'&&ext!=='tsv')out=jsonGrids(head,base);
     else if(/^</.test(head)){
       if(/urn:schemas-microsoft-com:office:spreadsheet/.test(head.slice(0,4000)))out=spreadsheetMl(head);
       else if(/<office:document[\s>]/.test(head.slice(0,4000)))out=readOdsXml(head);
       else if(/<table[\s>]/i.test(head))out=htmlGrids(head);
+      else if(/^<\?xml|^<[A-Za-z_][\w.:-]*[\s>]/.test(head)&&!/^<(!doctype\s+html|html[\s>])/i.test(head))out=xmlRecords(head,base);
       else throw unsupported()}
+    else if((ext==='md'||ext==='markdown'||looksMd(head))&&(out=mdGrids(head,base)).length){}
     else out=delimGrid(head,base)}
   out=(out||[]).filter(s=>s&&s.grid);
   if(!out.length||out.every(s=>!s.grid.length))throw fail('لم أجد بيانات في الملف: كل الأوراق فارغة.','No data found: every sheet in the file is empty.');
@@ -429,7 +566,7 @@ async function readWorkbook(file){const sheets=await readGrids(file);const names
       h.forEach((k,i)=>{if(!k)return;let v=r[i]??'';if(v&&typeof v==='object'&&'serial' in v)v=serialIso(v.serial);else if(s.text)v=cellIn(v);o[k]=v});out.push(o)})}
     names.push(nm);rows[nm]=out});
   return {SheetNames:names,rows:n=>rows[n]||[]}}
-window.FileImport={ACCEPT,LIST,readGrids,readWorkbook,decodeText,pdfjs,_:{readPdf,pdfCell,cellText,pdfGlyphs,pdfLines,readBiff,cfbStreams,readOdsXml,delimGrid,htmlGrids,spreadsheetMl,jsonGrids,isDateCode}};
+window.FileImport={ACCEPT,LIST,readGrids,readWorkbook,decodeText,pdfjs,_:{readDocx,readPptx,rtfGrids,readDbf,xmlRecords,mdGrids,readPdf,pdfCell,cellText,pdfGlyphs,pdfLines,readBiff,cfbStreams,readOdsXml,delimGrid,htmlGrids,spreadsheetMl,jsonGrids,isDateCode}};
 /* the contracts and needs import in Settings (app.js) calls readWorkbook() */
 window.readWorkbook=readWorkbook;
 })();
