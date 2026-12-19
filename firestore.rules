@@ -2,10 +2,18 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
     // البريد المؤكد شرط لكل شيء: يمنع من يسجّل بريد زميل قبل صاحبه من الحصول على صلاحيته
-    function signedIn() { return request.auth != null && request.auth.token.email != null && request.auth.token.email_verified == true; }
+    // حسابات اسم المستخدم (بلا بريد) ينشئها مدير النظام بعنوان داخلي <الاسم>@u.brega-sales.web.app لا يستقبل بريدًا فلا يمكن تأكيده.
+    // بدل تأكيد البريد تُربط صلاحيتها بمعرّف الحساب (uid) الذي أنشأه المدير، فمن سجّل الاسم نفسه بنفسه لا يحصل على شيء،
+    // ولا تعمل الصلاحية حتى يغيّر صاحبها كلمة المرور المؤقتة (mustChange)، ولا تكون صلاحية مدير النظام.
+    function loginOf(e) { return e is string && e.matches('^[a-z0-9]{3,30}@u[.]brega-sales[.]web[.]app$'); }
+    function byName() { return loginOf(request.auth.token.email); }
+    function signedIn() { return request.auth != null && request.auth.token.email != null
+      && (request.auth.token.email_verified == true || byName()); }
     function me() { return request.auth.token.email; }
     function rolePath() { return /databases/$(database)/documents/roles/$(me()); }
-    function hasRole() { return signedIn() && exists(rolePath()); }
+    function nameRoleOk() { return !byName() || (get(rolePath()).data.get('uid', '') == request.auth.uid
+      && get(rolePath()).data.get('mustChange', false) != true && get(rolePath()).data.role != 'admin'); }
+    function hasRole() { return signedIn() && exists(rolePath()) && nameRoleOk(); }
     function role() { return get(rolePath()).data.role; }
     // التحقق بخطوتين دون خطة مدفوعة: إن فعّل مدير النظام config/security.adminGoogle فلا تعمل صلاحية المدير
     // إلا لمن دخل في هذه الجلسة بحساب Google (الذي يحمل التحقق بخطوتين من Google). الدخول بكلمة المرور يبقى للأدوار الأخرى.
@@ -23,12 +31,22 @@ service cloud.firestore {
     // الصلاحيات: يقرأ كل مستخدم صلاحيته، ويديرها مدير النظام دون أن يتمكن من إزالة نفسه أو تخفيض صلاحيته (حماية من إقفال النظام)
     match /roles/{email} {
       function validRole() { return request.resource.data.role in ['admin', 'editor', 'viewer']
-        && request.resource.data.keys().hasOnly(['role', 'name', 'unit'])
-        && str(request.resource.data, 'name', 120) && str(request.resource.data, 'unit', 40); }
+        && request.resource.data.keys().hasOnly(['role', 'name', 'unit', 'uid', 'mustChange'])
+        && str(request.resource.data, 'name', 120) && str(request.resource.data, 'unit', 40)
+        && request.resource.data.get('mustChange', false) is bool
+        && (loginOf(email)
+          ? request.resource.data.role != 'admin' && request.resource.data.get('uid', '') is string
+            && request.resource.data.get('uid', '').size() > 0 && request.resource.data.get('uid', '').size() <= 128
+          : !('uid' in request.resource.data) && !('mustChange' in request.resource.data)); }
       function notSelf() { return email != me(); }
+      // صاحب حساب اسم المستخدم يُسقط علامة «تغيير كلمة المرور المؤقتة» عن وثيقته فقط، ولا يغيّر غيرها
+      function passwordChanged() { return signedIn() && byName() && email == me() && resource.data.get('uid', '') == request.auth.uid
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['mustChange']) && request.resource.data.mustChange == false; }
       allow read: if signedIn() && (email == me() || isAdmin());
       allow create: if isAdmin() && validRole();
-      allow update: if isAdmin() && validRole() && (notSelf() || request.resource.data.role == 'admin');
+      allow update: if (isAdmin() && validRole() && (notSelf() || request.resource.data.role == 'admin')
+          && (!loginOf(email) || request.resource.data.uid == resource.data.get('uid', '')))
+        || passwordChanged();
       allow delete: if isAdmin() && notSelf();
     }
     // التخويلات الجاهزة: عشرون خانة (slot-01 … slot-20) يجهّز فيها مدير النظام الاسم والصلاحية والإدارة قبل وصول البريد.
