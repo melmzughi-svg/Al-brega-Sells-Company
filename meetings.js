@@ -24,8 +24,10 @@ const MI={meet:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strok
  ok:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9.5"/><path d="m7.5 12.5 3 3 6-6.5"/></svg>',
  print:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 9V3h12v6M6 18H4v-7h16v7h-2M8 14h8v7H8z"/></svg>'};
 I.meet=MI.meet;
-/* شعارا Zoom وواتساب */
-const LOGO={zoom:'<svg viewBox="0 0 48 48" aria-hidden="true"><rect width="48" height="48" rx="12" fill="#0B5CFF"/><rect x="8.5" y="16" width="21" height="16" rx="4" fill="#fff"/><path d="M31.5 21.6 39.5 16.5v15l-8-5.1z" fill="#fff"/></svg>',
+/* شعارات Zoom وواتساب والبريد الإلكتروني والرسائل النصية */
+const LOGO={sms:'<svg viewBox="0 0 48 48" aria-hidden="true"><rect width="48" height="48" rx="12" fill="#6741D9"/><path d="M13 13h22a4 4 0 0 1 4 4v12a4 4 0 0 1-4 4H22l-7 5.5V33h-2a4 4 0 0 1-4-4V17a4 4 0 0 1 4-4z" fill="#fff"/><circle cx="17.5" cy="23" r="2" fill="#6741D9"/><circle cx="24" cy="23" r="2" fill="#6741D9"/><circle cx="30.5" cy="23" r="2" fill="#6741D9"/></svg>',
+ email:'<svg viewBox="0 0 48 48" aria-hidden="true"><rect width="48" height="48" rx="12" fill="#D9480F"/><rect x="9" y="14" width="30" height="21" rx="3.5" fill="#fff"/><path d="M10.5 16.5 24 26l13.5-9.5" fill="none" stroke="#D9480F" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+ zoom:'<svg viewBox="0 0 48 48" aria-hidden="true"><rect width="48" height="48" rx="12" fill="#0B5CFF"/><rect x="8.5" y="16" width="21" height="16" rx="4" fill="#fff"/><path d="M31.5 21.6 39.5 16.5v15l-8-5.1z" fill="#fff"/></svg>',
  whatsapp:'<svg viewBox="0 0 48 48" aria-hidden="true"><path fill="#25D366" d="M24 3.5A20.4 20.4 0 0 0 6.4 34.2L3.6 44.5l10.6-2.8A20.4 20.4 0 1 0 24 3.5z"/><path fill="#fff" d="M34.7 29.5c-.5-.3-3.1-1.5-3.5-1.7-.5-.2-.8-.3-1.2.3-.3.5-1.3 1.7-1.6 2-.3.3-.6.4-1.1.1-.5-.3-2.2-.8-4.2-2.6a15.6 15.6 0 0 1-2.9-3.6c-.3-.5 0-.8.2-1.1l.8-.9c.2-.3.3-.5.5-.9.2-.3.1-.7 0-.9l-1.6-3.8c-.4-1-.8-.9-1.2-.9h-1c-.3 0-.9.1-1.4.6-.5.5-1.8 1.8-1.8 4.3s1.8 5 2.1 5.3c.3.3 3.6 5.5 8.7 7.7 1.2.5 2.2.8 2.9 1.1 1.2.4 2.4.3 3.2.2 1-.1 3.1-1.3 3.5-2.5.4-1.2.4-2.3.3-2.5-.1-.2-.5-.3-1-.6z"/></svg>'};
 const logo=(k,sz=20)=>LOGO[k]?LOGO[k].replace('<svg',`<svg style="width:${sz}px;height:${sz}px;flex:none"`):MI.meet.replace('<svg',`<svg style="width:${sz}px;height:${sz}px;flex:none"`);
 (function(){const st=document.createElement('style');st.textContent=`
@@ -38,12 +40,19 @@ const logo=(k,sz=20)=>LOGO[k]?LOGO[k].replace('<svg',`<svg style="width:${sz}px;
 .mt-brand.zoom:hover,.mt-brand.zoom[aria-pressed="true"]{border-color:#0B5CFF;background:color-mix(in srgb,#0B5CFF 7%,var(--surface))}
 .mt-brand.whatsapp:hover,.mt-brand.whatsapp[aria-pressed="true"]{border-color:#25D366;background:color-mix(in srgb,#25D366 9%,var(--surface))}
 .mt-brand[aria-pressed="true"]::after{content:"✓";position:absolute;top:10px;inset-inline-end:12px;width:22px;height:22px;border-radius:50%;display:grid;place-items:center;font-size:13px;font-weight:700;color:#fff;background:var(--accent)}
+.mt-brand.email:hover,.mt-brand.email[aria-pressed="true"]{border-color:#D9480F;background:color-mix(in srgb,#D9480F 7%,var(--surface))}
+.mt-brand.email[aria-pressed="true"]::after{background:#D9480F}
+.mt-brand.sms:hover,.mt-brand.sms[aria-pressed="true"]{border-color:#6741D9;background:color-mix(in srgb,#6741D9 7%,var(--surface))}
+.mt-brand.sms[aria-pressed="true"]::after{background:#6741D9}
+#mt-brands{grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr))}
 .mt-brand.zoom[aria-pressed="true"]::after{background:#0B5CFF}.mt-brand.whatsapp[aria-pressed="true"]::after{background:#1DA851}
 .mt-others{display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-size:12.5px;color:var(--muted)}
 .btn.b-zoom{border-color:#0B5CFF}.btn.b-whatsapp{border-color:#25D366}
 .btn.b-zoom:hover{background:color-mix(in srgb,#0B5CFF 8%,var(--surface))}.btn.b-whatsapp:hover{background:color-mix(in srgb,#25D366 10%,var(--surface))}
 .btn.s-zoom{background:#0B5CFF;border-color:#0B5CFF;color:#fff}.btn.s-whatsapp{background:#25D366;border-color:#25D366;color:#06301a}
-.btn.s-zoom:hover,.btn.s-whatsapp:hover{filter:brightness(1.06)}
+.btn.s-email{background:#D9480F;border-color:#D9480F;color:#fff}.btn.s-sms{background:#6741D9;border-color:#6741D9;color:#fff}
+.btn.b-sms{border-color:#6741D9}.btn.b-sms:hover{background:color-mix(in srgb,#6741D9 8%,var(--surface))}
+.btn.s-zoom:hover,.btn.s-whatsapp:hover,.btn.s-email:hover,.btn.s-sms:hover{filter:brightness(1.06)}
 .btn.lg{height:44px;padding-inline:18px;font-size:14.5px;border-radius:10px}
 .mt-pl{display:inline-flex;align-items:center;gap:5px;font-size:12px;color:var(--muted);font-weight:500;margin-top:3px}
 .mt-empty{padding:28px 20px;display:flex;flex-direction:column;gap:16px;align-items:center;text-align:center}
@@ -60,7 +69,7 @@ const logo=(k,sz=20)=>LOGO[k]?LOGO[k].replace('<svg',`<svg style="width:${sz}px;
 .mt-cta{all:unset;box-sizing:border-box;cursor:pointer;display:flex;align-items:center;gap:12px;padding:10px 18px 10px 14px;border-radius:14px;background:#fff;color:#0a1a2b;min-width:210px;box-shadow:0 8px 20px rgba(0,0,0,.18);transition:transform .18s,box-shadow .18s}
 .mt-cta svg{width:38px;height:38px;flex:none}.mt-cta b{display:block;font-size:15px}.mt-cta small{display:block;font-size:12px;color:#51606f;margin-top:1px}
 .mt-cta:hover{transform:translateY(-2px);box-shadow:0 14px 28px rgba(0,0,0,.25)}
-.mt-cta.zoom:hover{box-shadow:0 14px 28px rgba(11,92,255,.45)}.mt-cta.whatsapp:hover{box-shadow:0 14px 28px rgba(37,211,102,.4)}
+.mt-cta.zoom:hover{box-shadow:0 14px 28px rgba(11,92,255,.45)}.mt-cta.email:hover{box-shadow:0 14px 28px rgba(217,72,15,.4)}.mt-cta.sms:hover{box-shadow:0 14px 28px rgba(103,65,217,.4)}.mt-cta.whatsapp:hover{box-shadow:0 14px 28px rgba(37,211,102,.4)}
 .mt-cta:focus-visible,.mt-cta-other:focus-visible,.mt-next-btn:focus-visible{outline:2px solid #fff;outline-offset:3px}
 .mt-cta-other{all:unset;cursor:pointer;color:rgba(255,255,255,.85);font-size:13px;padding:8px 6px;border-bottom:1px dashed rgba(255,255,255,.4)}
 .mt-cta-other:hover{color:#fff}
@@ -71,7 +80,7 @@ const logo=(k,sz=20)=>LOGO[k]?LOGO[k].replace('<svg',`<svg style="width:${sz}px;
 .mt-next-act{display:flex;gap:8px;align-items:center;margin-top:8px;flex-wrap:wrap}
 .mt-next-btn{all:unset;cursor:pointer;font-size:13px;padding:7px 14px;border-radius:9px;border:1px solid rgba(255,255,255,.35);color:#fff}
 .mt-next-btn:hover{background:rgba(255,255,255,.12)}.mt-next-btn.solid{background:#fff;color:#0a1a2b;border-color:#fff}
-.mt-next-btn.solid.zoom{background:#0B5CFF;border-color:#0B5CFF;color:#fff}.mt-next-btn.solid.whatsapp{background:#25D366;border-color:#25D366;color:#06301a}
+.mt-next-btn.solid.zoom{background:#0B5CFF;border-color:#0B5CFF;color:#fff}.mt-next-btn.solid.whatsapp{background:#25D366;border-color:#25D366;color:#06301a}.mt-next-btn.solid.email{background:#D9480F;border-color:#D9480F;color:#fff}.mt-next-btn.solid.sms{background:#6741D9;border-color:#6741D9;color:#fff}
 @keyframes mtIn{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
 .mt-anim>*{animation:mtIn .45s ease both}.mt-anim>*:nth-child(2){animation-delay:.05s}.mt-anim>*:nth-child(3){animation-delay:.1s}.mt-anim>*:nth-child(4){animation-delay:.15s}.mt-anim>*:nth-child(5){animation-delay:.2s}
 @media (prefers-reduced-motion:reduce){.mt-hero,.mt-anim>*,.mt-cta,.mt-brand{animation:none!important;transition:none!important}}
@@ -85,10 +94,12 @@ const logo=(k,sz=20)=>LOGO[k]?LOGO[k].replace('<svg',`<svg style="width:${sz}px;
 .mt-notify.fresh{animation:mtPulse 1.6s ease 2}@keyframes mtPulse{0%,100%{box-shadow:none}50%{box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 35%,transparent)}}
 @media (prefers-reduced-motion:reduce){.mt-notify.fresh{animation:none}}
 .mt-join{display:flex;flex-wrap:wrap;gap:10px;align-items:center;border-inline-start:4px solid var(--accent)}
-.mt-join.zoom{border-inline-start-color:#0B5CFF}.mt-join.whatsapp{border-inline-start-color:#25D366}
+.mt-join.zoom{border-inline-start-color:#0B5CFF}.mt-join.email{border-inline-start-color:#D9480F}.mt-join.sms{border-inline-start-color:#6741D9}.mt-join.whatsapp{border-inline-start-color:#25D366}
 `;document.head.appendChild(st)})();
 const BRAND_TXT={zoom:['اجتماع مرئي عبر Zoom','Video meeting on Zoom','صوت وصورة ومشاركة شاشة بحساب Zoom للشركة','Audio, video and screen share on the company Zoom account'],
- whatsapp:['اجتماع عبر واتساب','Meeting on WhatsApp','مجموعة أو مكالمة جماعية على واتساب من الهاتف','A WhatsApp group or group call from the phone']};
+ whatsapp:['اجتماع عبر واتساب','Meeting on WhatsApp','مجموعة أو مكالمة جماعية على واتساب من الهاتف','A WhatsApp group or group call from the phone'],
+ email:['اجتماع عبر البريد الإلكتروني','Meeting by e-mail','دعوة بالبريد لعناوين الإدارات المدعوة مع ملف تقويم','An e-mail invitation to the invited departments with a calendar file'],
+ sms:['دعوة برسالة نصية SMS','Invitation by SMS','رسالة جاهزة من تطبيق الرسائل في الهاتف إلى أرقام الإدارات','A ready text from the phone’s messages app to the departments’ numbers']};
 const brandCard=(k,act,pressed)=>`<button type="button" class="mt-brand ${k}" ${act} ${pressed!=null?`aria-pressed="${pressed}"`:''}>${LOGO[k]}<span><b>${tr(BRAND_TXT[k][0],BRAND_TXT[k][1])}</b><small>${tr(BRAND_TXT[k][2],BRAND_TXT[k][3])}</small></span></button>`;
 if(window.I18N&&I18N.add)I18N.add({'الاجتماعات المغلقة':'Closed meetings'});
 
@@ -112,8 +123,12 @@ const PLAT={zoom:{l:'Zoom',re:/^https:\/\/([\w-]+\.)?zoom\.(us|com)\//i,start:'h
  meet:{l:'Google Meet',re:/^https:\/\/meet\.google\.com\//i,start:'https://meet.google.com/new'},
  teams:{l:'Microsoft Teams',re:/^https:\/\/teams\.(microsoft|live)\.com\//i,start:'https://teams.microsoft.com/'},
  whatsapp:{l:'WhatsApp',re:/^https:\/\/(chat\.whatsapp\.com|wa\.me|call\.whatsapp\.com)\//i,start:'https://web.whatsapp.com/'},
- jitsi:{l:'Jitsi',re:/^https:\/\/meet\.jit\.si\//i}};
-function platOf(m){if(m.platform&&PLAT[m.platform])return m.platform;const k=Object.keys(PLAT).find(k=>PLAT[k].re.test(m.link||''));return k||''}
+ jitsi:{l:'Jitsi',re:/^https:\/\/meet\.jit\.si\//i},
+ /* e-mail: the invitation goes by e-mail; a join link (Outlook, Webex, any https) is optional */
+ email:{get l(){return tr('البريد الإلكتروني','E-mail')},re:/^https:\/\/[^\s"'<>]+$/i,mail:1},
+ /* SMS: the invitation goes as a text message from the user's phone (sms: link, no paid gateway); a join link is optional */
+ sms:{get l(){return tr('رسالة نصية SMS','SMS')},re:/^https:\/\/[^\s"'<>]+$/i,mail:1}};
+function platOf(m){if(m.platform&&PLAT[m.platform])return m.platform;const k=Object.keys(PLAT).find(k=>!PLAT[k].mail&&PLAT[k].re.test(m.link||''));return k||''}
 const WA={};
 function waNum(n){return String(n||'').replace(/[^\d]/g,'').replace(/^00/,'')}
 function inviteText(m){const p=platOf(m);return [tr('دعوة لاجتماع مغلق','Closed meeting invitation')+': '+m.title,
@@ -123,6 +138,10 @@ function inviteText(m){const p=platOf(m);return [tr('دعوة لاجتماع م�
   m.link?(p?PLAT[p].l+': ':'')+m.link:'',m.meetingId?tr('رقم الاجتماع','Meeting ID')+': '+m.meetingId:'',m.passcode?tr('رمز الدخول','Passcode')+': '+m.passcode:'',
   tr('الدعوة خاصة بالإدارات المدعوة، يُرجى عدم إعادة إرسالها.','This invitation is for the invited departments only; please do not forward it.')].filter(Boolean).join('\n')}
 function waLink(m,num){return 'https://wa.me/'+(num?waNum(num):'')+'?text='+encodeURIComponent(inviteText(m))}
+/* SMS through the phone's own messages app: recipients are the departments' phone numbers (same list as WhatsApp), never the sender's own department */
+function smsNums(m){return [...new Set((m.units||[]).filter(u=>u!==M.unit&&WA[u]).map(u=>'+'+waNum(WA[u])))]}
+function smsLink(m,nums){const body=(m.status==='cancelled'?tr('نعتذر، أُلغي هذا الاجتماع.','This meeting has been cancelled.')+'\n':'')+inviteText(m);return 'sms:'+(nums||[]).join(',')+'?&body='+encodeURIComponent(body)}
+function openHref(h){const a=document.createElement('a');a.href=h;a.rel='noopener';document.body.appendChild(a);a.click();a.remove()}
 const EM={};
 const splitMails=v=>String(v||'').split(/[\s,;،]+/).map(x=>x.trim().toLowerCase()).filter(x=>/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(x));
 /* recipients: the invited departments (and the organizer's colleagues), never the sender */
@@ -156,8 +175,15 @@ function notifyHTML(m,fresh){
      <button type="button" class="btn sm" data-mt="ics" data-id="${esc(m.id)}">${MI.cal}${tr('ملف التقويم (.ics)','Calendar file (.ics)')}</button>
      <button type="button" class="btn sm ghost" data-mt="copy" data-id="${esc(m.id)}">${I.link||''}${tr('نسخ نص الرسالة','Copy message text')}</button></div>
      <p class="muted mt-ch-n">${mails.length?tr('يفتح برنامج البريد برسالة جاهزة (العناوين في «نسخة مخفية»). أرفق بها ملف التقويم ليضيف كل مدعو الاجتماع إلى تقويمه بضغطة.','Opens your mail app with a ready message (addresses in Bcc). Attach the calendar file so each invitee can add the meeting in one tap.'):tr('لم تُسجَّل عناوين بريد للإدارات بعد؛ يضيفها مدير النظام أسفل صفحة الاجتماعات، أو اكتب العناوين بنفسك في الرسالة.','No department e-mail addresses yet; the administrator adds them at the bottom of the meetings page, or type them in the message yourself.')}</p></div>`;
+  const smsU=(m.units||[]).filter(u=>u!==M.unit&&WA[u]),smsAll=smsNums(m);
+  const sms=`<div class="mt-ch"><div class="mt-ch-h">${logo('sms',20)}<b>${tr('رسالة نصية SMS','Text message (SMS)')}</b>${smsAll.length?`<small class="muted">${esc(tr(`${smsAll.length} رقم`,`${smsAll.length} number${smsAll.length===1?'':'s'}`))}</small>`:''}</div><div class="toolbar">
+     ${smsAll.length>1?`<a class="btn sm s-sms" href="${esc(smsLink(m,smsAll))}" data-mt="sent" data-ch="sms" data-u="" data-id="${esc(m.id)}">${tr('رسالة لكل المدعوين','Text everyone invited')}${(sent.sms||{})['']?' ✓':''}</a>`:''}
+     ${smsU.map(u=>`<a class="btn sm b-sms" href="${esc(smsLink(m,['+'+waNum(WA[u])]))}" data-mt="sent" data-ch="sms" data-u="${u}" data-id="${esc(m.id)}">${esc(uName(u))}${(sent.sms||{})[u]?' ✓':''}</a>`).join('')}
+     ${smsAll.length?'':`<a class="btn sm s-sms" href="${esc(smsLink(m,[]))}" data-mt="sent" data-ch="sms" data-u="" data-id="${esc(m.id)}">${tr('كتابة رسالة نصية','Write a text message')}</a>`}</div>
+     <p class="muted mt-ch-n">${tr('يفتح تطبيق الرسائل في الهاتف برسالة جاهزة فيها الموعد والرابط، وتضغط أنت «إرسال». مجاني بلا مزوّد رسائل، ويعمل من الهاتف (أو من حاسوب مربوط بالهاتف).','Opens the phone’s messages app with a ready text holding the time and link; you press Send. Free, no SMS provider; works from a phone (or a computer linked to one).')}${smsAll.length?'':' '+tr('تُستخدم أرقام الهاتف نفسها المسجلة لواتساب الإدارات أسفل صفحة الاجتماعات.','It uses the same department phone numbers saved for WhatsApp at the bottom of the meetings page.')}</p></div>`;
+  const pf=platOf(m),order=pf==='email'?mail+sms+wa:pf==='sms'?sms+wa+mail:wa+sms+mail;
   return `<div class="panel mt-notify${fresh?' fresh':''}" id="mt-notify"><h3 class="section-title">${MI.bell} ${tr('إبلاغ المعنيين بالاجتماع','Notify everyone involved')}</h3>${auto}
-    <p class="muted" style="font-size:12.5px;margin:10px 0 4px">${tr('ولمن لا يفتح المنظومة باستمرار، أرسل لهم الرسالة الجاهزة:','For those who do not open the system often, send them the ready message:')}</p>${wa}${mail}</div>`;
+    <p class="muted" style="font-size:12.5px;margin:10px 0 4px">${pf==='email'?tr('هذا اجتماع عبر البريد الإلكتروني: أرسل الدعوة الجاهزة بالبريد وأرفق بها ملف التقويم.','This is an e-mail meeting: send the ready invitation by e-mail and attach the calendar file.'):pf==='sms'?tr('الدعوة لهذا الاجتماع برسالة نصية: أرسلها من هاتفك للإدارات المدعوة.','This meeting is announced by SMS: send the text from your phone to the invited departments.'):tr('ولمن لا يفتح المنظومة باستمرار، أرسل لهم الرسالة الجاهزة:','For those who do not open the system often, send them the ready message:')}</p>${order}</div>`;
 }
 function safeUrl(u){u=(u||'').trim();return /^https:\/\/[^\s"'<>]+$/i.test(u)?u:''}
 async function logM(action,id,summary){try{if(canWrite())await FS().collection('log').add({at:firebase.firestore.FieldValue.serverTimestamp(),ts:nowISO(),user:me().email,name:me().name||'',action,col:'meetings',id,summary:summary||''})}catch(e){}}
@@ -226,9 +252,11 @@ function viewMeetings(){
    <div class="mt-hero-main">
     <span class="mt-eyebrow">${MI.lock.replace('<svg','<svg style="width:13px;height:13px"')} ${tr('مساحة آمنة للإدارات','A private space for departments')}</span>
     <h2>${tr('الاجتماعات المغلقة بين الإدارات','Closed meetings between departments')}</h2>
-    <p>${tr('اجتمعوا عن بُعد عبر Zoom أو واتساب، بجدول أعمال ومحضر معتمد وقرارات تُتابَع حتى التنفيذ. لا يرى الاجتماع ولا ينضم إليه إلا المدعوون.','Meet remotely on Zoom or WhatsApp with an agenda, approved minutes and tracked decisions. Only invitees can see or join.')}</p>
+    <p>${tr('اجتمعوا عن بُعد عبر Zoom أو واتساب، وادعوا إليها بالبريد الإلكتروني أو برسالة نصية، بجدول أعمال ومحضر معتمد وقرارات تُتابَع حتى التنفيذ. لا يرى الاجتماع ولا ينضم إليه إلا المدعوون.','Meet remotely on Zoom or WhatsApp, invite by e-mail or SMS, with an agenda, approved minutes and tracked decisions. Only invitees can see or join.')}</p>
     ${canNew?`<div class="mt-hero-cta"><button class="mt-cta zoom" data-mt="new" data-p="zoom">${LOGO.zoom}<span><b>${tr('اجتماع Zoom','Zoom meeting')}</b><small>${tr('صوت وصورة ومشاركة شاشة','Video & screen share')}</small></span></button>
       <button class="mt-cta whatsapp" data-mt="new" data-p="whatsapp">${LOGO.whatsapp}<span><b>${tr('اجتماع واتساب','WhatsApp meeting')}</b><small>${tr('مجموعة أو مكالمة جماعية','Group or group call')}</small></span></button>
+      <button class="mt-cta email" data-mt="new" data-p="email">${LOGO.email}<span><b>${tr('اجتماع بالبريد','E-mail meeting')}</b><small>${tr('دعوة بالبريد مع ملف تقويم','E-mail invite with calendar file')}</small></span></button>
+      <button class="mt-cta sms" data-mt="new" data-p="sms">${LOGO.sms}<span><b>${tr('دعوة SMS','SMS invite')}</b><small>${tr('رسالة نصية من الهاتف','A text from the phone')}</small></span></button>
       <button class="mt-cta-other" data-mt="new">${tr('منصة أخرى','Other platform')} ←</button></div>`:''}
     <div class="mt-trust"><span>${MI.lock.replace('<svg','<svg style="width:13px;height:13px"')} ${tr('مرئي للمدعوين فقط','Invitees only')}</span><span>✓ ${tr('محضر معتمد ومقفل','Locked approved minutes')}</span><span>✓ ${tr('دعوة بضغطة عبر واتساب','One-tap WhatsApp invite')}</span></div>
    </div>
@@ -237,7 +265,7 @@ function viewMeetings(){
      <b class="mt-next-t">${esc(next.title)}</b>
      <span class="mt-next-d">${fdt(next)} · ${esc(uName(next.organizer))}</span>
      <div class="mt-next-act">${nk?logo(nk,30):''}<button class="mt-next-btn" data-mt-open="${esc(next.id)}">${tr('عرض الاجتماع','Open meeting')}</button>${next.link&&next.status!=='cancelled'?`<a class="mt-next-btn solid ${nk}" href="${esc(next.link)}" target="_blank" rel="noopener" data-mt="join">${tr('انضمام','Join')}</a>`:''}</div>`
-     :`<span class="mt-next-l">${tr('الاجتماع القادم','Next meeting')}</span><div class="mt-next-when" style="font-size:20px">${tr('لا توجد اجتماعات مجدولة','Nothing scheduled')}</div><span class="mt-next-d">${canNew?tr('اختر Zoom أو واتساب لبدء أول اجتماع.','Pick Zoom or WhatsApp to start one.'):tr('ستظهر هنا اجتماعات إدارتك.','Your department’s meetings appear here.')}</span>`}</div>
+     :`<span class="mt-next-l">${tr('الاجتماع القادم','Next meeting')}</span><div class="mt-next-when" style="font-size:20px">${tr('لا توجد اجتماعات مجدولة','Nothing scheduled')}</div><span class="mt-next-d">${canNew?tr('اختر Zoom أو واتساب أو البريد الإلكتروني لبدء أول اجتماع.','Pick Zoom, WhatsApp or e-mail to start one.'):tr('ستظهر هنا اجتماعات إدارتك.','Your department’s meetings appear here.')}</span>`}</div>
   </section>
   ${noUnit?`<div class="banner">${tr('حسابك غير مربوط بأي إدارة بعد، لذلك لا تظهر لك اجتماعات الإدارات. اطلب من مدير النظام ربط بريدك بإدارتك من أسفل هذه الصفحة.','Your account is not linked to a department yet. Ask the administrator to link it at the bottom of this page.')}</div>`:''}
   ${M.err&&M.err!=='failed-precondition'?`<div class="banner">${tr('تعذّر تحميل الاجتماعات','Could not load meetings')} (${esc(M.err)}). ${isAdmin()?tr('تأكد من نشر قواعد Firestore الجديدة (firestore.rules) في لوحة Firebase.','Make sure the new firestore.rules are published in the Firebase console.'):''}</div>`:''}
@@ -253,7 +281,7 @@ function viewMeetings(){
    <select id="mt-u"><option value="">${tr('كل الإدارات','All departments')}</option>${MT_UNITS.map(u=>`<option value="${u}" ${M.ui.u===u?'selected':''}>${esc(uName(u))}</option>`).join('')}</select></div>
   <div class="chips" id="mt-chips">${chips.map(([k,l])=>`<button class="chip" data-mt-f="${k}" aria-pressed="${M.ui.f===k}">${l}</button>`).join('')}</div>
   <div id="mt-list">${listHTML()}</div>
-  ${isAdmin()?`<div class="panel"><h3 class="section-title">${logo('whatsapp',22)} ${tr('أرقام واتساب وبريد الإدارات','Department WhatsApp numbers and e-mails')} <small>${tr('لإبلاغ المدعوين بالاجتماعات مباشرة','Used to notify invitees directly')}</small></h3>
+  ${isAdmin()?`<div class="panel"><h3 class="section-title">${logo('whatsapp',22)}${logo('sms',22)} ${tr('أرقام هاتف الإدارات (واتساب و SMS) وبريدها','Department phone numbers (WhatsApp and SMS) and e-mails')} <small>${tr('لإبلاغ المدعوين بالاجتماعات مباشرة','Used to notify invitees directly')}</small></h3>
    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr));gap:10px">${MT_UNITS.map(u=>`<div class="field"><label for="mt-wa-${u}">${esc(uName(u))}</label><input id="mt-wa-${u}" dir="ltr" inputmode="tel" placeholder="2189XXXXXXXX" value="${esc(WA[u]||'')}"><input id="mt-em-${u}" dir="ltr" type="text" inputmode="email" style="margin-top:6px" aria-label="${esc(tr('بريد','E-mail')+' '+uName(u))}" placeholder="${tr('بريد أو أكثر، تفصل بينها فاصلة','one or more e-mails, comma separated')}" value="${esc(EM[u]||'')}"></div>`).join('')}</div>
    <div style="margin-top:10px;display:flex;flex-wrap:wrap;gap:10px;align-items:center"><button class="btn" data-mt="save-wa">${tr('حفظ الأرقام والبريد','Save numbers and e-mails')}</button><button class="btn ghost" data-mt="fill-em">${tr('تعبئة البريد من المستخدمين المربوطين','Fill e-mails from linked users')}</button><span class="muted" style="font-size:12px">${tr('بالصيغة الدولية بدون + (مثال ليبيا: 218912345678).','International format without + (Libya e.g. 218912345678).')}</span></div></div>`:''}
   ${isAdmin()?`<div class="panel"><h3 class="section-title">${tr('ربط المستخدمين بالإدارات','Link users to departments')} <small>${tr('يحدد الاجتماعات التي يراها كل مستخدم','Decides which meetings each user can see')}</small></h3><div id="mt-roles"><div class="muted">${tr('جارٍ التحميل…','Loading…')}</div></div></div>`:''}`;
@@ -263,7 +291,7 @@ function listHTML(){
   const rows=filtered();
   const canNew=canWrite()&&(isAdmin()||M.unit);
   if(!rows.length&&canNew&&![...M.list.values()].some(isMine))return `<div class="panel mt-empty"><div><h3 class="section-title" style="justify-content:center;font-size:17px;margin:0">${tr('ابدأ أول اجتماع مغلق','Start your first closed meeting')}</h3><p class="muted" style="margin:6px 0 0;font-size:13px">${tr('اختر المنصة، ثم حدد الإدارات المدعوة وجدول الأعمال. لن يرى الاجتماع إلا المدعوون.','Pick a platform, then the invited departments and agenda. Only invitees will see it.')}</p></div>
-   <div class="mt-brands">${brandCard('zoom','data-mt="new" data-p="zoom"')}${brandCard('whatsapp','data-mt="new" data-p="whatsapp"')}</div>
+   <div class="mt-brands">${brandCard('zoom','data-mt="new" data-p="zoom"')}${brandCard('whatsapp','data-mt="new" data-p="whatsapp"')}${brandCard('email','data-mt="new" data-p="email"')}${brandCard('sms','data-mt="new" data-p="sms"')}</div>
    <button class="btn sm ghost" data-mt="new">${tr('أو استخدم Google Meet أو Teams أو Jitsi','Or use Google Meet, Teams or Jitsi')}</button></div>`;
   if(!rows.length)return `<div class="tablewrap"><div class="empty"><b>${tr('لا توجد اجتماعات هنا','No meetings here')}</b>${canWrite()&&(isAdmin()||M.unit)?tr('أنشئ اجتماعًا بزر «اجتماع جديد» وادعُ الإدارات المعنية.','Create one with “New meeting” and invite the departments.'):''}</div></div>`;
   return `<div class="tablewrap" style="max-height:none"><table><thead><tr><th class="nosort">${tr('الموعد','When')}</th><th class="nosort">${tr('الاجتماع','Meeting')}</th><th class="nosort">${tr('الجهة الداعية','Organizer')}</th><th class="nosort">${tr('الإدارات المدعوة','Invited')}</th><th class="nosort">${tr('الحضور','Replies')}</th><th class="nosort">${tr('الحالة','Status')}</th><th class="nosort">${tr('القرارات','Decisions')}</th></tr></thead><tbody>
@@ -305,9 +333,11 @@ function meetingForm(m,preset){
     <div class="field full"><label for="mt-agenda">${tr('بند في كل سطر','One item per line')}</label><textarea id="mt-agenda" rows="5">${esc((m.agenda||[]).map(a=>a.t).join('\n'))}</textarea></div></fieldset>
    <fieldset><legend>${tr('منصة الاجتماع عن بُعد','Online meeting platform')}</legend>
     <input type="hidden" id="mt-plat" value="${plat}">
-    <div class="field full"><div class="mt-brands" id="mt-brands">${brandCard('zoom','data-mt="pick" data-p="zoom"',plat==='zoom')}${brandCard('whatsapp','data-mt="pick" data-p="whatsapp"',plat==='whatsapp')}</div>
+    <div class="field full"><div class="mt-brands" id="mt-brands">${brandCard('zoom','data-mt="pick" data-p="zoom"',plat==='zoom')}${brandCard('whatsapp','data-mt="pick" data-p="whatsapp"',plat==='whatsapp')}${brandCard('email','data-mt="pick" data-p="email"',plat==='email')}${brandCard('sms','data-mt="pick" data-p="sms"',plat==='sms')}</div>
      <div class="mt-others" style="margin-top:8px">${tr('منصات أخرى','Other platforms')}: ${['meet','teams','jitsi'].map(k=>`<button type="button" class="chip" data-mt="pick" data-p="${k}" aria-pressed="${plat===k}">${PLAT[k].l}</button>`).join('')}</div></div>
-    <div class="field full"><button type="button" class="btn" data-mt="plat-start" id="mt-start" style="align-self:flex-start"></button></div>
+    <div class="field full"><div class="toolbar"><button type="button" class="btn" data-mt="plat-start" id="mt-start"></button>
+     <button type="button" class="btn ghost" data-mt="form-ics" title="${tr('يضيف الموعد إلى Outlook أو Google Calendar أو تقويم الهاتف مع تذكير قبل 30 دقيقة','Adds the meeting to Outlook, Google Calendar or the phone calendar with a 30-minute reminder')}">${MI.cal}${tr('ملف التقويم (.ics)','Calendar file (.ics)')}</button>
+     <button type="button" class="btn ghost" data-mt="form-copy">${I.link||''}${tr('نسخ نص الدعوة','Copy invitation text')}</button></div></div>
     <div class="field full"><label for="mt-link">${tr('رابط الانضمام','Join link')}</label><input id="mt-link" dir="ltr" value="${esc(m.link||'')}" placeholder="https://zoom.us/j/..."><span class="hint" id="mt-plat-hint"></span></div>
     ${F('mt-mid',tr('رقم الاجتماع (Meeting ID)','Meeting ID'),m.meetingId)}
     ${F('mt-pass',tr('رمز الدخول (Passcode)','Passcode'),m.passcode)}
@@ -321,14 +351,27 @@ function platUI(){const p=val('mt-plat'),h=document.getElementById('mt-plat-hint
    meet:tr('أنشئ اجتماعًا في Google Meet ثم الصق رابطه هنا.','Create a Google Meet and paste its link.'),
    teams:tr('أنشئ اجتماعًا في Teams ثم الصق رابط الانضمام هنا.','Create a Teams meeting and paste its join link.'),
    whatsapp:tr('أنشئ مجموعة واتساب للاجتماع أو رابط مكالمة واتساب، ثم الصق رابط الدعوة هنا (chat.whatsapp.com أو call.whatsapp.com).','Create a WhatsApp group or call link and paste it here.'),
-   jitsi:tr('أُنشئ رابط غرفة Jitsi خاصة تلقائيًا (مجانية، بلا حساب).','A private Jitsi room link was generated (free, no account).')};
-  h.textContent=H[p]||'';st.hidden=p==='jitsi';st.className='btn '+(p==='zoom'||p==='whatsapp'?'s-'+p:'');
-  st.innerHTML=(p==='zoom'||p==='whatsapp'?logo(p,18).replace(/fill="#(0B5CFF|25D366)"/,'fill="rgba(255,255,255,.25)"'):I.plus)+({zoom:tr('جدولة الاجتماع في Zoom','Schedule it in Zoom'),whatsapp:tr('فتح واتساب لإنشاء المجموعة أو المكالمة','Open WhatsApp to create the group or call'),meet:tr('إنشاء اجتماع Google Meet','Create a Google Meet'),teams:tr('فتح Microsoft Teams','Open Microsoft Teams')}[p]||'');
+   jitsi:tr('أُنشئ رابط غرفة Jitsi خاصة تلقائيًا (مجانية، بلا حساب).','A private Jitsi room link was generated (free, no account).'),
+   email:mailHint(),sms:smsHint()};
+  h.textContent=H[p]||'';st.hidden=p==='jitsi';st.className='btn '+(p==='zoom'||p==='whatsapp'||p==='email'||p==='sms'?'s-'+p:'');
+  st.innerHTML=(p==='zoom'||p==='whatsapp'?logo(p,18).replace(/fill="#(0B5CFF|25D366)"/,'fill="rgba(255,255,255,.25)"'):p==='email'?MI.mail.replace('<svg','<svg style="width:18px;height:18px;flex:none"'):p==='sms'?logo('sms',18).replace(/fill="#6741D9"(?=\/>)/,'fill="rgba(255,255,255,.25)"'):I.plus)+({sms:tr('فتح تطبيق الرسائل لإرسال الدعوة الآن','Open the messages app to send the invitation now'),email:tr('فتح البريد لإرسال الدعوة الآن','Open e-mail to send the invitation now'),zoom:tr('جدولة الاجتماع في Zoom','Schedule it in Zoom'),whatsapp:tr('فتح واتساب لإنشاء المجموعة أو المكالمة','Open WhatsApp to create the group or call'),meet:tr('إنشاء اجتماع Google Meet','Create a Google Meet'),teams:tr('فتح Microsoft Teams','Open Microsoft Teams')}[p]||'');
   document.querySelectorAll('#mtform-plat [data-mt="pick"],.m-body [data-mt="pick"]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.p===p)));
   if(p==='jitsi'&&!PLAT.jitsi.re.test(li.value))li.value=genLink();else if(p!=='jitsi'&&PLAT.jitsi.re.test(li.value))li.value='';
-  li.placeholder={zoom:'https://zoom.us/j/...',meet:'https://meet.google.com/...',teams:'https://teams.microsoft.com/l/meetup-join/...',whatsapp:'https://chat.whatsapp.com/...',jitsi:''}[p]||'';
+  li.placeholder={zoom:'https://zoom.us/j/...',meet:'https://meet.google.com/...',teams:'https://teams.microsoft.com/l/meetup-join/...',whatsapp:'https://chat.whatsapp.com/...',jitsi:'',email:tr('اختياري: رابط اجتماع Outlook أو Webex أو غيره','Optional: an Outlook, Webex or other meeting link'),sms:tr('اختياري: رابط الاجتماع إن وُجد','Optional: the meeting link, if any')}[p]||'';
   document.getElementById('mt-mid').closest('.field').hidden=p!=='zoom'&&p!=='teams'}
-document.addEventListener('change',e=>{if(e.target.id==='mt-plat')platUI()});
+document.addEventListener('change',e=>{if(e.target.id==='mt-plat')platUI();else if(e.target.name==='mt-inv'&&(val('mt-plat')==='email'||val('mt-plat')==='sms')){const h=document.getElementById('mt-plat-hint');if(h)h.textContent=val('mt-plat')==='sms'?smsHint():mailHint()}});
+/* the meeting as typed in the form so far, to compose the e-mail invitation before saving */
+function draftOf(){const org=isAdmin()?val('mt-org'):M.unit;const inv=[...document.querySelectorAll('input[name=mt-inv]:checked')].map(x=>x.value);
+  return {title:val('mt-title'),date:val('mt-date'),time:val('mt-time'),duration:Number(val('mt-dur'))||60,organizer:org,units:[org,...inv.filter(u=>u!==org)],
+   agenda:val('mt-agenda').split('\n').map(s=>s.trim()).filter(Boolean).map(t=>({t})),platform:val('mt-plat'),link:safeUrl(val('mt-link')),passcode:val('mt-pass'),status:'scheduled'}}
+function smsHint(){if(!document.getElementById('mt-title'))return '';const n=smsNums(draftOf()).length;
+  return (n?tr(`تُرسل الدعوة برسالة نصية إلى ${n} ${n===1?'رقم':'أرقام'} للإدارات المدعوة من تطبيق الرسائل في هاتفك.`,`The invitation goes as a text to ${n} number${n===1?'':'s'} of the invited departments from your phone’s messages app.`)
+   :tr('لم تُسجَّل أرقام هاتف للإدارات المحددة بعد؛ يضيفها مدير النظام أسفل صفحة الاجتماعات، أو اكتب الرقم بنفسك في تطبيق الرسائل.','No phone numbers for the ticked departments yet; the administrator adds them at the bottom of the meetings page, or type the number yourself.'))
+   +' '+tr('مجاني بلا مزوّد رسائل: تضغط أنت «إرسال». رابط الاجتماع اختياري.','Free, no SMS provider: you press Send. The meeting link is optional.')}
+function mailHint(){if(!document.getElementById('mt-title'))return '';const n=mailsFor(draftOf()).length;
+  return (n?tr(`تُرسل الدعوة بالبريد إلى ${n} ${n===1?'عنوان':'عناوين'} للإدارات المدعوة (نسخة مخفية).`,`The invitation goes by e-mail to ${n} address${n===1?'':'es'} of the invited departments (Bcc).`)
+   :tr('لم تُسجَّل عناوين بريد للإدارات المحددة بعد؛ يضيفها مدير النظام أسفل صفحة الاجتماعات، أو اكتب العناوين بنفسك في الرسالة.','No e-mail addresses for the ticked departments yet; the administrator adds them at the bottom of the meetings page, or type them yourself.'))
+   +' '+tr('بعد الحفظ تجد زر إرسال الدعوة وملف التقويم (.ics). رابط الاجتماع اختياري.','After saving you get the send button and the calendar file (.ics). The meeting link is optional.')}
 async function saveForm(id){
   const msg=document.getElementById('mt-msg');const old=id?M.list.get(id):null;
   const organizer=isAdmin()?val('mt-org'):(old?old.organizer:M.unit);
@@ -375,9 +418,9 @@ function openMeeting(id,keepScroll){
    <button class="iconbtn" data-act="close-drawer" aria-label="${tr('إغلاق','Close')}">${I.close}</button>`;
   const pk=platOf(m),pl=pk?PLAT[pk].l:'';
   const wa=st!=='closed'?notifyHTML(m):'';
-  const brandJ=pk==='zoom'||pk==='whatsapp';
+  const brandJ=pk==='zoom'||pk==='whatsapp'||pk==='email'||pk==='sms';
   const join=!closed&&link?`<div class="panel mt-join ${pk}">${brandJ?logo(pk,40):''}
-     <a class="btn lg ${brandJ?'s-'+pk:'primary'}" href="${esc(link)}" target="_blank" rel="noopener" data-mt="join" data-id="${esc(id)}">${pk==='whatsapp'?MI.wa:MI.meet}${pl?tr('انضمام عبر ','Join on ')+pl:tr('انضمام إلى الاجتماع','Join meeting')}</a>
+     <a class="btn lg ${brandJ?'s-'+pk:'primary'}" href="${esc(link)}" target="_blank" rel="noopener" data-mt="join" data-id="${esc(id)}">${pk==='whatsapp'?MI.wa:pk==='email'?MI.mail:pk==='sms'?logo('sms',18):MI.meet}${pl?tr('انضمام عبر ','Join on ')+pl:tr('انضمام إلى الاجتماع','Join meeting')}</a>
      <button class="btn" data-mt="copy" data-id="${esc(id)}">${I.link}${tr('نسخ الدعوة','Copy invitation')}</button>
      ${m.meetingId?`<span class="muted" style="font-size:13px">${tr('رقم الاجتماع','Meeting ID')}: <b dir="ltr">${esc(m.meetingId)}</b></span>`:''}
      ${m.passcode?`<span class="muted" style="font-size:13px">${tr('رمز الدخول','Passcode')}: <b dir="ltr">${esc(m.passcode)}</b></span>`:''}
@@ -430,14 +473,20 @@ document.addEventListener('click',async e=>{
   const row=e.target.closest('[data-mt-open]');if(row){openMeeting(row.dataset.mtOpen);return}
   const b=e.target.closest('[data-mt]');if(!b)return;const a=b.dataset.mt,id=b.dataset.id,m=id?M.list.get(id):null;
   if(a==='join')return;
-  if(a==='sent'){if(m&&canManage(m)){const ch=b.dataset.ch,u=b.dataset.u,at=nowISO();if(ch==='wa'&&u)patch(id,{['sent.wa.'+u]:at});else if(ch==='mail')patch(id,{'sent.mail':at})}return}
+  if(a==='sent'){if(m&&canManage(m)){const ch=b.dataset.ch,u=b.dataset.u,at=nowISO();if(ch==='wa'&&u)patch(id,{['sent.wa.'+u]:at});else if(ch==='mail')patch(id,{'sent.mail':at});else if(ch==='sms')patch(id,{['sent.sms.'+(u||'')]:at})}return}
   if(a!=='done')e.preventDefault();
   if(a==='new')return meetingForm(null,b.dataset.p);
   if(a==='save-wa'){const o={},em={};MT_UNITS.forEach(u=>{const v=waNum(val('mt-wa-'+u));if(v)o[u]=v;const x=splitMails(val('mt-em-'+u)).join(', ');if(x)em[u]=x});try{await FS().collection('config').doc('meetings').set({whatsapp:o,emails:em},{merge:false});toast(tr('حُفظت الأرقام والبريد','Numbers and e-mails saved'))}catch(err){toast(errMsg(err))}return}
   if(a==='fill-em'){let n=0;MT_UNITS.forEach(u=>{const el=document.getElementById('mt-em-'+u);if(!el||el.value.trim())return;const xs=(M.roles||[]).filter(r=>r.unit===u).map(r=>r.email);if(xs.length){el.value=xs.join(', ');n++}});toast(n?tr('عُبّئت العناوين، راجعها ثم اضغط «حفظ»','Filled; review them, then press Save'):tr('لا مستخدمين مربوطين بإدارات بلا بريد','No linked users to fill from'));return}
   if(a==='notify-done'){dlg.close();if(id&&M.list.has(id))openMeeting(id);return}
   if(a==='pick'){document.getElementById('mt-plat').value=b.dataset.p;platUI();return}
-  if(a==='plat-start'){const p=PLAT[val('mt-plat')];if(p&&p.start)window.open(p.start,'_blank','noopener');return}
+  if(a==='form-ics'||a==='form-copy'){const d=draftOf();if(!d.title||!d.date||!d.time){document.getElementById('mt-msg').textContent=tr('أكمل الموضوع والتاريخ والساعة أولًا','Fill subject, date and time first');return}
+   d.id=((document.querySelector('[data-mt="save"]')||{}).dataset||{}).id||('draft-'+Date.now());
+   if(d.platform==='zoom'&&!d.link&&val('mt-mid'))d.link='https://zoom.us/j/'+val('mt-mid').replace(/[^\d]/g,'');d.meetingId=(d.platform==='zoom'||d.platform==='teams')?val('mt-mid'):'';
+   if(a==='form-ics')return downloadIcs(d);try{await navigator.clipboard.writeText(inviteText(d));toast(tr('نُسخ نص الدعوة','Invitation copied'))}catch(err){toast(tr('تعذّر النسخ','Could not copy'))}return}
+  if(a==='plat-start'){if(val('mt-plat')==='email'){const d=draftOf();if(!d.title||!d.date||!d.time){document.getElementById('mt-msg').textContent=tr('أكمل الموضوع والتاريخ والساعة قبل إرسال الدعوة','Fill subject, date and time before sending the invitation');return}openHref(mailLink(d));return}
+   if(val('mt-plat')==='sms'){const d=draftOf();if(!d.title||!d.date||!d.time){document.getElementById('mt-msg').textContent=tr('أكمل الموضوع والتاريخ والساعة قبل إرسال الدعوة','Fill subject, date and time before sending the invitation');return}openHref(smsLink(d,smsNums(d)));return}
+   const p=PLAT[val('mt-plat')];if(p&&p.start)window.open(p.start,'_blank','noopener');return}
   if(a==='save')return saveForm(id);
   if(!m)return;
   if(a==='edit')return meetingForm(m);
