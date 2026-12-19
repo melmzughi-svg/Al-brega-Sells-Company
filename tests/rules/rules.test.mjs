@@ -388,4 +388,38 @@ await T('editor writes access-review denied',W.doc('config/access-review').set({
  await T('password admin cannot switch it off',AP.doc('config/security').set(sec(false)),0);
  await T('google admin switches it off',AG.doc('config/security').set(sec(false)),1);
  await T('off: password admin grants roles again',AP.doc('roles/z2@b.ly').set({role:'viewer'}),1);}
+// --- user-name accounts (no e-mail): created by an admin, bound to the account's uid, never admin, temporary password first
+{const D='@u.brega-sales.web.app',NM=(n,uid,o)=>env.authenticatedContext(uid,Object.assign({email:n+D,email_verified:false},o||{})).firestore();
+ await env.withSecurityRulesDisabled(async c=>{const db=c.firestore();
+  await db.doc('roles/ali1'+D).set({role:'editor',name:'Ali',unit:'w',uid:'uid-ali',mustChange:true});
+  await db.doc('roles/sara'+D).set({role:'viewer',name:'Sara',unit:'e',uid:'uid-sara'});
+  await db.doc('roles/boss'+D).set({role:'admin',name:'B',uid:'uid-boss'});});
+ const ALI=NM('ali1','uid-ali'),SARA=NM('sara','uid-sara'),SQ=NM('sara','uid-squatter'),BOSS=NM('boss','uid-boss'),ODD=env.authenticatedContext('uid-x',{email:'x@other.ly',email_verified:false}).firestore();
+ await T('admin creates a user-name account role',A.doc('roles/omar'+D).set({role:'viewer',name:'Omar',unit:'w',uid:'uid-omar',mustChange:true}),1);
+ await T('user-name role needs a uid',A.doc('roles/omar2'+D).set({role:'viewer',name:'Omar'}),0);
+ await T('user-name role cannot be admin',A.doc('roles/omar3'+D).set({role:'admin',name:'O',uid:'u3'}),0);
+ await T('e-mail role cannot carry a uid',A.doc('roles/new5@b.ly').set({role:'viewer',uid:'u5'}),0);
+ await T('e-mail role cannot carry mustChange',A.doc('roles/new6@b.ly').set({role:'viewer',mustChange:true}),0);
+ await T('mustChange must be a boolean',A.doc('roles/omar4'+D).set({role:'viewer',uid:'u4',mustChange:'yes'}),0);
+ await T('admin edits a user-name role keeping its uid',A.doc('roles/sara'+D).set({role:'editor',name:'Sara',unit:'e',uid:'uid-sara'}),1);
+ await T('admin cannot move a user-name role to another uid',A.doc('roles/sara'+D).set({role:'editor',name:'Sara',unit:'e',uid:'uid-other'}),0);
+ await T('admin cannot drop the uid of a user-name role',A.doc('roles/sara'+D).set({role:'editor',name:'Sara',unit:'e'}),0);
+ await T('user-name account reads own role (unverified token)',SARA.doc('roles/sara'+D).get(),1);
+ await T('user-name account works without e-mail verification',SARA.collection('contracts').get(),1);
+ await T('user-name account writes as editor (own log entry)',SARA.collection('log').add({at:NOW(),ts:'t',user:'sara'+D,name:'Sara',action:'a',col:'c',id:'i',summary:'s'}),1);
+ await T('same name, other uid (self-registered squatter) gets nothing',SQ.collection('contracts').get(),0);
+ await T('squatter cannot clear the flag of the real account',SQ.doc('roles/sara'+D).update({mustChange:false}),0);
+ await T('an admin role document gives a user-name account nothing',BOSS.collection('log').get(),0);
+ await T('unverified non-user-name e-mail still denied',ODD.collection('contracts').get(),0);
+ await T('temporary password: no access before the change',ALI.collection('contracts').get(),0);
+ await T('temporary password: reads own role',ALI.doc('roles/ali1'+D).get(),1);
+ await T('owner cannot change own role while clearing the flag',ALI.doc('roles/ali1'+D).update({mustChange:false,role:'admin'}),0);
+ await T('owner cannot change own unit',ALI.doc('roles/ali1'+D).update({unit:'e'}),0);
+ await T('owner cannot set the flag back to true by other keys',ALI.doc('roles/ali1'+D).update({name:'X'}),0);
+ await T('another user cannot clear someone else\'s flag',SARA.doc('roles/ali1'+D).update({mustChange:false}),0);
+ await T('owner clears the flag after changing the password',ALI.doc('roles/ali1'+D).update({mustChange:false}),1);
+ await T('after the change: access granted',ALI.collection('contracts').get(),1);
+ await T('user-name account cannot create roles',SARA.doc('roles/z9'+D).set({role:'viewer',uid:'uid-sara'}),0);
+ await T('admin removes a user-name role',A.doc('roles/sara'+D).delete(),1);
+ await T('removed: no access',SARA.collection('contracts').get(),0);}
 console.log(`PASS ${pass} FAIL ${fail}`);await env.cleanup();process.exit(fail?1:0);

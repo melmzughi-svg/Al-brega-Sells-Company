@@ -434,7 +434,7 @@ document.addEventListener('click',async e=>{
   if(a!=='done')e.preventDefault();
   if(a==='new')return meetingForm(null,b.dataset.p);
   if(a==='save-wa'){const o={},em={};MT_UNITS.forEach(u=>{const v=waNum(val('mt-wa-'+u));if(v)o[u]=v;const x=splitMails(val('mt-em-'+u)).join(', ');if(x)em[u]=x});try{await FS().collection('config').doc('meetings').set({whatsapp:o,emails:em},{merge:false});toast(tr('حُفظت الأرقام والبريد','Numbers and e-mails saved'))}catch(err){toast(errMsg(err))}return}
-  if(a==='fill-em'){let n=0;MT_UNITS.forEach(u=>{const el=document.getElementById('mt-em-'+u);if(!el||el.value.trim())return;const xs=(M.roles||[]).filter(r=>r.unit===u).map(r=>r.email);if(xs.length){el.value=xs.join(', ');n++}});toast(n?tr('عُبّئت العناوين، راجعها ثم اضغط «حفظ»','Filled; review them, then press Save'):tr('لا مستخدمين مربوطين بإدارات بلا بريد','No linked users to fill from'));return}
+  if(a==='fill-em'){let n=0;MT_UNITS.forEach(u=>{const el=document.getElementById('mt-em-'+u);if(!el||el.value.trim())return;const xs=(M.roles||[]).filter(r=>r.unit===u&&!window.__isUserLogin(r.email)).map(r=>r.email);if(xs.length){el.value=xs.join(', ');n++}});toast(n?tr('عُبّئت العناوين، راجعها ثم اضغط «حفظ»','Filled; review them, then press Save'):tr('لا مستخدمين مربوطين بإدارات بلا بريد','No linked users to fill from'));return}
   if(a==='notify-done'){dlg.close();if(id&&M.list.has(id))openMeeting(id);return}
   if(a==='pick'){document.getElementById('mt-plat').value=b.dataset.p;platUI();return}
   if(a==='plat-start'){const p=PLAT[val('mt-plat')];if(p&&p.start)window.open(p.start,'_blank','noopener');return}
