@@ -96,6 +96,82 @@ service cloud.firestore {
         || (canWrite() && invited() && changed().hasOnly(['decisions', 'updatedAt'])));
       allow delete: if isAdmin() || owner();
     }
+    // التوقيع والختم الإلكتروني (esign.js)
+    // المخوّلون بوضع ختم الشركة: مدير النظام ومن يسمّيهم في esign_cfg/stamp.keepers
+    function stampCfg() { return /databases/$(database)/documents/esign_cfg/stamp; }
+    // صورة التوقيع أو الختم: PNG مضمّنة بحجم محدود (حتى يبقى المستند بكل توقيعاته تحت حد الوثيقة 1 ميغابايت)
+    function pngUrl(v, max) { return v is string && v.size() <= max && v.matches('^data:image/png;base64,[A-Za-z0-9+/=]+$'); }
+    function stampKeeper() { return isAdmin() || (hasRole() && exists(stampCfg()) && me() in get(stampCfg()).data.get('keepers', [])); }
+    // المستند المرسل للتوقيع: يراه مرسله وموقّعوه ومدير النظام، والمخوّلون بالختم بعد اكتمال التوقيعات.
+    // يُعدَّل وهو «مسودة» فقط. بعد الإرسال لا تقبل القواعد إلا: توقيعًا واحدًا جديدًا باسم صاحبه وبوقت الخادم وببصمة المستند،
+    // أو رفضًا من موقّع، أو ختم الشركة بعد اكتمال التوقيعات، أو إلغاءً من المرسل أو المدير. المحتوى والموقّعون والبصمة لا تتغير.
+    match /esign/{id} {
+      function d() { return request.resource.data; }
+      function owner() { return hasRole() && resource.data.createdBy == me(); }
+      function signer() { return hasRole() && me() in resource.data.signerEmails; }
+      function changed() { return d().diff(resource.data).affectedKeys(); }
+      function logAppended() { return d().log is list && d().log.size() == resource.data.log.size() + 1 && d().log.size() <= 200
+        && d().log[0:resource.data.log.size()] == resource.data.log; }
+      function validDoc() { return str(d(), 'title', 300) && d().title.size() > 0 && str(d(), 'cat', 60) && str(d(), 'body', 20000)
+        && str(d(), 'hash', 64) && str(d(), 'no', 40) && str(d(), 'code', 20) && str(d(), 'by', 120)
+        && (d().get('expires', '') == '' || d().expires.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$'))
+        && d().kind in ['file', 'text']
+        && d().signerEmails is list && d().signerEmails.size() <= 12 && d().signerEmails.toSet().size() == d().signerEmails.size()
+        && d().signers is list && d().signers.size() == d().signerEmails.size()
+        && d().log is list && d().log.size() <= 200; }
+      function fresh() { return d().signedBy == [] && d().sigs == {} && !('stamp' in d()) && !('reject' in d()); }
+      function sendable() { return d().status == 'draft'
+        || (d().status == 'pending' && d().signerEmails.size() > 0 && d().hash.size() == 64); }
+      function notExpired() { return resource.data.get('expires', '') == ''
+        || request.time < timestamp.date(int(resource.data.expires[0:4]), int(resource.data.expires[5:7]), int(resource.data.expires[8:10])) + duration.value(1, 'd'); }
+      function awaitsMe() { return signer() && resource.data.status == 'pending' && !(me() in resource.data.signedBy); }
+      function slot() { return string(resource.data.signedBy.size()); }
+      allow read: if isAdmin() || owner() || signer() || (stampKeeper() && resource.data.status == 'signed');
+      allow create: if canWrite() && d().createdBy == me() && validDoc() && fresh() && sendable();
+      // المسودة: يعدّلها مرسلها ويرسلها
+      allow update: if canWrite() && owner() && resource.data.status == 'draft'
+        && d().createdBy == resource.data.createdBy && validDoc() && fresh() && sendable();
+      // التوقيع: أي دور، بشرط أن يكون الموقّع مسمّى في المستند ولم يوقّع من قبل ولم تنته المهلة
+      allow update: if awaitsMe() && notExpired()
+        && changed().hasOnly(['sigs', 'signedBy', 'status', 'log', 'updatedAt']) && logAppended()
+        && d().signedBy == resource.data.signedBy.concat([me()])
+        && d().sigs.diff(resource.data.sigs).affectedKeys().hasOnly([slot()])
+        && d().sigs[slot()].email == me() && d().sigs[slot()].at == request.time
+        && d().sigs[slot()].hash == resource.data.hash
+        && pngUrl(d().sigs[slot()].img, 50000)
+        && str(d().sigs[slot()], 'name', 120) && str(d().sigs[slot()], 'title', 120)
+        && d().status == (d().signedBy.hasAll(resource.data.signerEmails) ? 'signed' : 'pending');
+      // الرفض: يوقف المستند
+      allow update: if awaitsMe()
+        && changed().hasOnly(['status', 'reject', 'log', 'updatedAt']) && logAppended()
+        && d().status == 'rejected' && d().reject.by == me() && d().reject.at == request.time && str(d().reject, 'reason', 1000);
+      // ختم الشركة: بعد اكتمال التوقيعات، مرة واحدة، باسم واضعه وبوقت الخادم
+      allow update: if stampKeeper() && resource.data.status == 'signed' && !('stamp' in resource.data)
+        && changed().hasOnly(['stamp', 'log', 'updatedAt']) && logAppended()
+        && d().stamp.by == me() && d().stamp.at == request.time && d().stamp.hash == resource.data.hash
+        && pngUrl(d().stamp.img, 210000);
+      // الإلغاء: المرسل أو مدير النظام، ما دام بانتظار التوقيع
+      allow update: if ((canWrite() && owner()) || isAdmin()) && resource.data.status == 'pending'
+        && changed().hasOnly(['status', 'log', 'updatedAt']) && logAppended() && d().status == 'cancelled';
+      allow delete: if isAdmin() || (canWrite() && owner() && resource.data.status == 'draft');
+    }
+    // التوقيع المحفوظ لكل مستخدم: لا يقرؤه ولا يكتبه إلا صاحبه
+    match /esign_sig/{email} {
+      allow read, delete: if hasRole() && email == me();
+      allow create, update: if hasRole() && email == me()
+        && request.resource.data.keys().hasOnly(['img', 'name', 'title', 'updatedAt'])
+        && pngUrl(request.resource.data.img, 50000)
+        && str(request.resource.data, 'name', 120) && str(request.resource.data, 'title', 120) && str(request.resource.data, 'updatedAt', 40);
+    }
+    // ختم الشركة وقائمة المخوّلين بوضعه: يكتبه مدير النظام، ويقرؤه المخوّلون فقط
+    match /esign_cfg/{doc} {
+      allow read: if doc == 'stamp' && stampKeeper();
+      allow write: if doc == 'stamp' && isAdmin() && request.resource != null
+        && request.resource.data.keys().hasOnly(['img', 'keepers', 'by', 'at'])
+        && pngUrl(request.resource.data.img, 210000)
+        && request.resource.data.keepers is list && request.resource.data.keepers.size() <= 20
+        && request.resource.data.by == me() && str(request.resource.data, 'at', 40);
+    }
     // سجلات الإدارات: تراها الإدارة نفسها والإدارة العامة والمجلس ومدير النظام، ويكتب فيها مدير النظام أو محرر من الإدارة نفسها أو من الإدارة العامة
     match /records/{id} {
       function unitOk(u) { return isAdmin() || (canWrite() && (myUnit() == u || myUnit() == 'gm')); }
@@ -123,6 +199,8 @@ service cloud.firestore {
     //   {k:'all'}            سجلات يقرؤها كل من له دور (العقود، الكشوفات، المراسلات، الطلبات...)
     //   {k:'units', u:[...]} سجلات الإدارات والتكليفات: الإدارات المذكورة ومدير النظام فقط
     //   {k:'meeting', id}    الاجتماعات المغلقة: من يرى الاجتماع نفسه الآن (المنشئ والمدعوون ومدير النظام)
+    //   {k:'esign', id}      مستند مرسل للتوقيع: مرسله وموقّعوه ومدير النظام، والمخوّلون بالختم بعد اكتمال التوقيعات.
+    //                        بعد الإرسال لا يُحذف الملف ولا تُغيَّر صلاحيته إلا بيد مدير النظام (حتى لا يُستبدل ما وُقّع عليه)
     // رافع الملف يراه دائمًا. الملفات القديمة بلا scope تبقى كما كانت حتى يختمها مدير النظام (تحدث تلقائيًا عند دخوله).
     match /files/{id} {
       function isChunk() { return id.matches('^[^_]+_[0-9]+$'); }
@@ -130,15 +208,22 @@ service cloud.firestore {
       function meetingOk(mid) { return isAdmin()
         || get(/databases/$(database)/documents/meetings/$(mid)).data.get('createdBy', '') == me()
         || (myUnit() != '' && myUnit() in get(/databases/$(database)/documents/meetings/$(mid)).data.get('units', [])); }
+      function esignDoc(eid) { return /databases/$(database)/documents/esign/$(eid); }
+      function esignOk(eid) { return isAdmin() || get(esignDoc(eid)).data.get('createdBy', '') == me()
+        || me() in get(esignDoc(eid)).data.get('signerEmails', [])
+        || (stampKeeper() && get(esignDoc(eid)).data.get('status', '') == 'signed'); }
+      function esignLocked(m) { return 'scope' in m && m.scope.k == 'esign' && exists(esignDoc(m.scope.id))
+        && get(esignDoc(m.scope.id)).data.get('status', '') != 'draft'; }
       function canSee(m) { return hasRole() && (m.get('byEmail', '') == me()
         || !('scope' in m)
         || m.scope.k == 'all'
         || (m.scope.k == 'units' && (isAdmin() || (myUnit() != '' && myUnit() in m.scope.u)))
-        || (m.scope.k == 'meeting' && meetingOk(m.scope.id))); }
+        || (m.scope.k == 'meeting' && meetingOk(m.scope.id))
+        || (m.scope.k == 'esign' && esignOk(m.scope.id))); }
       function validScope(d) { return 'scope' in d && d.scope is map && d.scope.keys().hasOnly(['k', 'u', 'id'])
         && ((d.scope.k == 'all')
           || (d.scope.k == 'units' && d.scope.u is list && d.scope.u.size() <= 60)
-          || (d.scope.k == 'meeting' && d.scope.id is string && d.scope.id.size() > 0 && d.scope.id.size() <= 100)); }
+          || (d.scope.k in ['meeting', 'esign'] && d.scope.id is string && d.scope.id.size() > 0 && d.scope.id.size() <= 100)); }
       function parentOwner() { return metaOf().get('byEmail', '') == me(); }
       allow get: if isChunk() ? canSee(metaOf()) : canSee(resource.data);
       allow list: if isAdmin();
@@ -147,9 +232,9 @@ service cloud.firestore {
         ? (parentOwner() && request.resource.data.keys().hasOnly(['d']) && request.resource.data.d is string && request.resource.data.d.size() <= 800000)
         : (request.resource.data.get('byEmail', '') == me() && validScope(request.resource.data)));
       // ختم الصلاحية فقط: مدير النظام (ترحيل الملفات القديمة) أو الرافع
-      allow update: if !isChunk() && (isAdmin() || (canWrite() && resource.data.get('byEmail', '') == me()))
+      allow update: if !isChunk() && (isAdmin() || (canWrite() && resource.data.get('byEmail', '') == me() && !esignLocked(resource.data)))
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['scope']) && validScope(request.resource.data);
-      allow delete: if isAdmin() || (canWrite() && (isChunk() ? parentOwner() : resource.data.get('byEmail', '') == me()));
+      allow delete: if isAdmin() || (canWrite() && (isChunk() ? (parentOwner() && !esignLocked(metaOf())) : (resource.data.get('byEmail', '') == me() && !esignLocked(resource.data))));
     }
     // مخرجات منظومة SMS055 (إدارة الشؤون التجارية والتحصيلات): ملف مستورد (batch) وأجزاء صفوفه (part) بصيغة JSON مضغوطة.
     // تقرؤها الإدارة نفسها والإدارة العامة والمجلس ومدير النظام، ويستوردها ويحذفها مدير النظام أو محرر من الإدارة أو من الإدارة العامة. لا تُعدَّل بعد الحفظ.

@@ -1,3 +1,3 @@
 /* Single source of the system version. Loaded by the page and by the service worker (importScripts).
    Bump MAJOR for changes in how people work, MINOR for new features, PATCH for fixes; add the matching entry in releases.js. */
-(function(g){g.APP_VERSION='2.36.0';g.APP_DATE='2026-12-19';})(typeof self!=='undefined'?self:window);
+(function(g){g.APP_VERSION='2.37.0';g.APP_DATE='2026-12-21';})(typeof self!=='undefined'?self:window);

@@ -53,10 +53,11 @@ const IC={
 const cache=new Map();
 const toB64=blob=>new Promise((res,rej)=>{const r=new FileReader();r.onload=()=>res(String(r.result).split(',')[1]||'');r.onerror=()=>rej(r.error);r.readAsDataURL(blob)});
 /* scope: who may open the file, inherited from the record it belongs to (see firestore.rules → files).
-   {k:'all'} | {k:'units',u:[...]} | {k:'meeting',id}. Missing scope means a record everyone with a role reads. */
+   {k:'all'} | {k:'units',u:[...]} | {k:'meeting',id} | {k:'esign',id} (a document sent for signature: its sender and signers). Missing scope means a record everyone with a role reads. */
 const normScope=sc=>{sc=typeof sc==='function'?sc():sc;if(!sc||!sc.k)return {k:'all'};
   if(sc.k==='units')return {k:'units',u:[...new Set((sc.u||[]).filter(Boolean).map(String))].slice(0,60)};
-  if(sc.k==='meeting'&&sc.id)return {k:'meeting',id:String(sc.id)};return {k:'all'}};
+  if(sc.k==='meeting'&&sc.id)return {k:'meeting',id:String(sc.id)};
+  if(sc.k==='esign'&&sc.id)return {k:'esign',id:String(sc.id)};return {k:'all'}};
 async function upload(blob,name,extra,onProg,scope){
   const fs=FSX();if(!fs)throw new Error(tr('قاعدة البيانات غير متصلة','Database not connected'));
   if(blob.size>MAX_MB*1048576)throw new Error(tr(`الحجم أكبر من ${MAX_MB} ميغابايت`,`larger than ${MAX_MB} MB`));
@@ -736,6 +737,7 @@ async function migrateScopes(force){
 (function autoMigrate(tries){setTimeout(()=>{if(ME().role==='admin'&&FSX()){migrateScopes().then(n=>{if(n)console.info('files: scoped '+n+' legacy attachments')}).catch(e=>console.warn('files scope migration',e&&e.message))}else if(tries<60)autoMigrate(tries+1)},tries?5000:15000)})(0);
 
 window.ATT={field,view,val,scan:scanOpen,migrateScopes,
+  io:{upload,getBlob,removeFile,saveBlob,pdfjs,makePDF},
   formField:(key,list,opts)=>`<div class="field full">${field(key,list,Object.assign({reset:true},opts||{}))}</div>`,
   _test:{detectQuad,warp,applyFilter,makePDF,grayOf}};
 })();
