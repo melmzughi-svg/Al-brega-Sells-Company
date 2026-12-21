@@ -44,7 +44,11 @@ const AUTH={get currentUser(){return USER},onAuthStateChanged:cb=>{authCbs.push(
   sendPasswordResetEmail:async e=>{log.push(['reset',e])},
   signInWithPopup:async p=>{log.push(['popup',p&&p.providerId]);try{sessionStorage.setItem('fake_popup',p&&p.providerId)}catch(e){}if(USER){USER.emailVerified=true;USER.providerData=[{providerId:'google.com'}]}return {user:USER}},
   signInWithRedirect:async p=>{log.push(['redirect',p&&p.providerId])}};
-window.firebase={initializeApp:()=>({}),auth:()=>AUTH,firestore:Object.assign(()=>FS,{FieldValue:{serverTimestamp:()=>new Date().toISOString(),arrayUnion:(...a)=>a,delete:()=>null}})};
+/* a named app (initializeApp(cfg,name)) gets its own auth: the admin's user-name account form creates accounts there. F.taken lists e-mails already registered */
+function secondApp(name){const A2={setPersistence:async p=>{log.push(['persist2',p])},signOut:async()=>{log.push(['signOut2'])},
+  createUserWithEmailAndPassword:async(e,p)=>{if((F.taken||[]).includes(e))throw Object.assign(new Error('taken'),{code:'auth/email-already-in-use'});log.push(['create2',e,p.length]);return {user:{uid:'uid-'+e.split('@')[0],email:e,updateProfile:async o=>{log.push(['profile2',o&&o.displayName])}}}}};
+  return {name,auth:()=>A2,delete:async()=>{log.push(['app-delete',name])}}}
+window.firebase={initializeApp:(c,name)=>name?secondApp(name):({}),auth:Object.assign(()=>AUTH,{Auth:{Persistence:{NONE:'none',LOCAL:'local',SESSION:'session'}}}),firestore:Object.assign(()=>FS,{FieldValue:{serverTimestamp:()=>new Date().toISOString(),arrayUnion:(...a)=>a,delete:()=>null}})};
 window.firebase.auth.EmailAuthProvider={credential:(e,p)=>({e,p})};
 window.firebase.auth.GoogleAuthProvider=function(){this.providerId='google.com';this.setCustomParameters=()=>this};
 window.__FAKEDB=DB;

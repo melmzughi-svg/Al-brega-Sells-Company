@@ -25,6 +25,8 @@ function actionItems(){const w=canWrite(),m=me()||{},p=window.__pwa;const A=[];
   add('need','إضافة منشأة إلى كشف الاحتياجات','Add facility to needs sheet',()=>{go('needs');after('[data-act="add-need"]')},'',w);
   add('task','تكليف جديد','New assignment',()=>{go('duties');after('[data-dt-tab="tasks"]');after('[data-dt="new"]',320)},'',w&&VIEWS.some(v=>v.id==='duties'));
   add('meeting','اجتماع جديد','New meeting',()=>{go('meetings');after('[data-mt="new"]',200)},'',w&&VIEWS.some(v=>v.id==='meetings'));
+  add('esign-file','رفع مستند للتوقيع','Upload a document to sign',()=>{go('esign');after('[data-es="new-file"]',200)},'',w&&VIEWS.some(v=>v.id==='esign'));
+  add('esign-sig','توقيعي المحفوظ','My saved signature',()=>{go('esign');after('[data-es="my-sig"]',200)},'',VIEWS.some(v=>v.id==='esign'));
   add('quick','الإضافة السريعة','Quick add',()=>{const b=document.getElementById('quick-add');if(b)b.click()},'',w);
   add('search','البحث الشامل','Global search',()=>{const q=document.getElementById('gq');if(q){q.focus();q.select()}},'/');
   add('theme','تبديل المظهر الفاتح/الداكن','Toggle light/dark theme',()=>{const b=document.getElementById('theme-btn');if(b)b.click()});

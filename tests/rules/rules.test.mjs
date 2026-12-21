@@ -388,4 +388,179 @@ await T('editor writes access-review denied',W.doc('config/access-review').set({
  await T('password admin cannot switch it off',AP.doc('config/security').set(sec(false)),0);
  await T('google admin switches it off',AG.doc('config/security').set(sec(false)),1);
  await T('off: password admin grants roles again',AP.doc('roles/z2@b.ly').set({role:'viewer'}),1);}
+// --- user-name accounts (no e-mail): created by an admin, bound to the account's uid, never admin, temporary password first
+{const D='@u.brega-sales.web.app',NM=(n,uid,o)=>env.authenticatedContext(uid,Object.assign({email:n+D,email_verified:false},o||{})).firestore();
+ await env.withSecurityRulesDisabled(async c=>{const db=c.firestore();
+  await db.doc('roles/ali1'+D).set({role:'editor',name:'Ali',unit:'w',uid:'uid-ali',mustChange:true});
+  await db.doc('roles/sara'+D).set({role:'viewer',name:'Sara',unit:'e',uid:'uid-sara'});
+  await db.doc('roles/boss'+D).set({role:'admin',name:'B',uid:'uid-boss'});});
+ const ALI=NM('ali1','uid-ali'),SARA=NM('sara','uid-sara'),SQ=NM('sara','uid-squatter'),BOSS=NM('boss','uid-boss'),ODD=env.authenticatedContext('uid-x',{email:'x@other.ly',email_verified:false}).firestore();
+ await T('admin creates a user-name account role',A.doc('roles/omar'+D).set({role:'viewer',name:'Omar',unit:'w',uid:'uid-omar',mustChange:true}),1);
+ await T('user-name role needs a uid',A.doc('roles/omar2'+D).set({role:'viewer',name:'Omar'}),0);
+ await T('user-name role cannot be admin',A.doc('roles/omar3'+D).set({role:'admin',name:'O',uid:'u3'}),0);
+ await T('e-mail role cannot carry a uid',A.doc('roles/new5@b.ly').set({role:'viewer',uid:'u5'}),0);
+ await T('e-mail role cannot carry mustChange',A.doc('roles/new6@b.ly').set({role:'viewer',mustChange:true}),0);
+ await T('mustChange must be a boolean',A.doc('roles/omar4'+D).set({role:'viewer',uid:'u4',mustChange:'yes'}),0);
+ await T('admin edits a user-name role keeping its uid',A.doc('roles/sara'+D).set({role:'editor',name:'Sara',unit:'e',uid:'uid-sara'}),1);
+ await T('admin cannot move a user-name role to another uid',A.doc('roles/sara'+D).set({role:'editor',name:'Sara',unit:'e',uid:'uid-other'}),0);
+ await T('admin cannot drop the uid of a user-name role',A.doc('roles/sara'+D).set({role:'editor',name:'Sara',unit:'e'}),0);
+ await T('user-name account reads own role (unverified token)',SARA.doc('roles/sara'+D).get(),1);
+ await T('user-name account works without e-mail verification',SARA.collection('contracts').get(),1);
+ await T('user-name account writes as editor (own log entry)',SARA.collection('log').add({at:NOW(),ts:'t',user:'sara'+D,name:'Sara',action:'a',col:'c',id:'i',summary:'s'}),1);
+ await T('same name, other uid (self-registered squatter) gets nothing',SQ.collection('contracts').get(),0);
+ await T('squatter cannot clear the flag of the real account',SQ.doc('roles/sara'+D).update({mustChange:false}),0);
+ await T('an admin role document gives a user-name account nothing',BOSS.collection('log').get(),0);
+ await T('unverified non-user-name e-mail still denied',ODD.collection('contracts').get(),0);
+ await T('temporary password: no access before the change',ALI.collection('contracts').get(),0);
+ await T('temporary password: reads own role',ALI.doc('roles/ali1'+D).get(),1);
+ await T('owner cannot change own role while clearing the flag',ALI.doc('roles/ali1'+D).update({mustChange:false,role:'admin'}),0);
+ await T('owner cannot change own unit',ALI.doc('roles/ali1'+D).update({unit:'e'}),0);
+ await T('owner cannot set the flag back to true by other keys',ALI.doc('roles/ali1'+D).update({name:'X'}),0);
+ await T('another user cannot clear someone else\'s flag',SARA.doc('roles/ali1'+D).update({mustChange:false}),0);
+ await T('owner clears the flag after changing the password',ALI.doc('roles/ali1'+D).update({mustChange:false}),1);
+ await T('after the change: access granted',ALI.collection('contracts').get(),1);
+ await T('user-name account cannot create roles',SARA.doc('roles/z9'+D).set({role:'viewer',uid:'uid-sara'}),0);
+ await T('admin removes a user-name role',A.doc('roles/sara'+D).delete(),1);
+ await T('removed: no access',SARA.collection('contracts').get(),0);}
+// --- electronic signature: esign documents, saved signatures, company stamp
+{const H='a'.repeat(64),IMG='data:image/png;base64,AAAA';
+ const ED=o=>Object.assign({no:'ES-1',code:'ABCDEFGHJK',title:'t',cat:'contracts',kind:'text',body:'b',hash:H,expires:'',status:'draft',by:'W',createdBy:'w@b.ly',createdAt:'2026-12-21T00:00:00Z',updatedAt:'2026-12-21T00:00:00Z',
+   signers:[{email:'e@b.ly',name:'E',title:''},{email:'wv@b.ly',name:'WV',title:''}],signerEmails:['e@b.ly','wv@b.ly'],signedBy:[],sigs:{},log:[{a:'create'}]},o||{});
+ const SG=(email,o)=>Object.assign({email,name:'n',title:'t',at:NOW(),ts:'t',hash:H,img:IMG,method:'password'},o||{});
+ await env.withSecurityRulesDisabled(async c=>{const db=c.firestore();
+  await db.doc('esign/P1').set(ED({status:'pending'}));await db.doc('esign/P2').set(ED({status:'pending'}));await db.doc('esign/P3').set(ED({status:'pending',expires:'2020-01-01'}));
+  await db.doc('esign/P4').set(ED({status:'pending',signerEmails:['e@b.ly'],signers:[{email:'e@b.ly',name:'E'}]}));await db.doc('esign/P5').set(ED({status:'pending'}));
+  await db.doc('esign/D1').set(ED());await db.doc('esign/C1').set(ED({status:'cancelled'}));
+  await db.doc('esign/S1').set(ED({status:'signed',signedBy:['e@b.ly','wv@b.ly'],sigs:{'0':{email:'e@b.ly',hash:H},'1':{email:'wv@b.ly',hash:H}}}));
+  await db.doc('esign/S2').set(ED({status:'signed',signedBy:['e@b.ly','wv@b.ly']}));
+  await db.doc('esign_cfg/stamp').set({img:IMG,keepers:['gm@b.ly'],by:'admin@b.ly',at:'t'});
+  await db.doc('esign_sig/e@b.ly').set({img:IMG,name:'E',title:'',updatedAt:'t'});
+  await db.doc('files/EF').set({name:'c.pdf',n:1,byEmail:'w@b.ly',scope:{k:'esign',id:'P1'}});await db.doc('files/EF_0').set({d:'x'});
+  await db.doc('files/PF').set({name:'p.pdf',n:1,byEmail:'w@b.ly',scope:{k:'esign',id:'P3'}});await db.doc('files/PF_0').set({d:'x'});
+  await db.doc('files/DF').set({name:'d.pdf',n:1,byEmail:'w@b.ly',scope:{k:'esign',id:'D1'}});await db.doc('files/DF_0').set({d:'x'});
+  await db.doc('files/SF').set({name:'s.pdf',n:1,byEmail:'w@b.ly',scope:{k:'esign',id:'S1'}});await db.doc('files/SF_0').set({d:'x'});});
+ // create
+ await T('editor creates a draft',W.doc('esign/N1').set(ED()),1);
+ await T('editor creates and sends',W.doc('esign/N2').set(ED({status:'pending'})),1);
+ await T('viewer cannot create',WV.doc('esign/N3').set(ED({createdBy:'wv@b.ly'})),0);
+ await T('cannot create in another name',W.doc('esign/N4').set(ED({createdBy:'e@b.ly'})),0);
+ await T('cannot create already signed',W.doc('esign/N5').set(ED({status:'signed'})),0);
+ await T('cannot create with a signature inside',W.doc('esign/N6').set(ED({status:'pending',signedBy:['e@b.ly'],sigs:{'0':{email:'e@b.ly'}}})),0);
+ await T('cannot create with a stamp inside',W.doc('esign/N7').set(ED({stamp:{by:'w@b.ly'}})),0);
+ await T('cannot send without signers',W.doc('esign/N8').set(ED({status:'pending',signers:[],signerEmails:[]})),0);
+ await T('cannot send without a digest',W.doc('esign/N9').set(ED({status:'pending',hash:''})),0);
+ await T('duplicate signer denied',W.doc('esign/N10').set(ED({signers:[{email:'e@b.ly'},{email:'e@b.ly'}],signerEmails:['e@b.ly','e@b.ly']})),0);
+ await T('more than 12 signers denied',W.doc('esign/N11').set(ED({signers:Array.from({length:13},(_,i)=>({email:i+'@b.ly'})),signerEmails:Array.from({length:13},(_,i)=>i+'@b.ly')})),0);
+ await T('bad expiry format denied',W.doc('esign/N12').set(ED({expires:'tomorrow'})),0);
+ await T('empty title denied',W.doc('esign/N13').set(ED({title:''})),0);
+ // read
+ await T('owner reads',W.doc('esign/P1').get(),1);
+ await T('signer reads',E.doc('esign/P1').get(),1);
+ await T('viewer signer reads',WV.doc('esign/P1').get(),1);
+ await T('admin reads',A.doc('esign/P1').get(),1);
+ await T('outsider cannot read',N.doc('esign/P1').get(),0);
+ await T('board cannot read others documents',B.doc('esign/P1').get(),0);
+ await T('stamp keeper cannot read a pending document',G.doc('esign/P1').get(),0);
+ await T('stamp keeper reads a fully signed document',G.doc('esign/S1').get(),1);
+ await T('own query allowed',W.collection('esign').where('createdBy','==','w@b.ly').get(),1);
+ await T('signer query allowed',E.collection('esign').where('signerEmails','array-contains','e@b.ly').get(),1);
+ await T('keeper query of signed documents allowed',G.collection('esign').where('status','==','signed').get(),1);
+ await T('listing everything denied',E.collection('esign').get(),0);
+ await T('query for another signer denied',N.collection('esign').where('signerEmails','array-contains','e@b.ly').get(),0);
+ await T('anonymous cannot read',ANON.doc('esign/P1').get(),0);
+ // draft
+ await T('owner edits the draft',W.doc('esign/D1').update({title:'t2',log:[{a:'create'},{a:'edit'}]}),1);
+ await T('owner sends the draft',W.doc('esign/D1').update({status:'pending',log:[{a:'create'},{a:'edit'},{a:'send'}]}),1);
+ await T('owner cannot edit after sending',W.doc('esign/D1').update({title:'changed'}),0);
+ await T('owner cannot change the body after sending',W.doc('esign/P1').update({body:'other',hash:'b'.repeat(64)}),0);
+ await T('owner cannot change signers after sending',W.doc('esign/P1').update({signerEmails:['w@b.ly'],signers:[{email:'w@b.ly'}]}),0);
+ await T('signer cannot edit the draft of another',E.doc('esign/N1').update({title:'x'}),0);
+ // signing
+ const sign=(db,id,me,n,prev,st,o,logs)=>db.doc('esign/'+id).update({sigs:Object.assign({},prev,{[n]:SG(me,o)}),signedBy:Object.keys(prev).map(k=>prev[k].email).concat([me]),status:st,updatedAt:'u',log:logs||[{a:'create'},{a:'sign'}]});
+ await T('non-signer cannot sign',N.doc('esign/P1').update({sigs:{'0':SG('nounit@b.ly')},signedBy:['nounit@b.ly'],status:'pending',log:[{a:'create'},{a:'sign'}]}),0);
+ await T('owner who is not a signer cannot sign',W.doc('esign/P1').update({sigs:{'0':SG('w@b.ly')},signedBy:['w@b.ly'],status:'pending',log:[{a:'create'},{a:'sign'}]}),0);
+ await T('cannot sign in another name',E.doc('esign/P1').update({sigs:{'0':SG('wv@b.ly')},signedBy:['wv@b.ly'],status:'pending',log:[{a:'create'},{a:'sign'}]}),0);
+ await T('signature needs the server time',sign(E,'P1','e@b.ly','0',{},'pending',{at:new Date('2020-01-01')}),0);
+ await T('signature needs the document digest',sign(E,'P1','e@b.ly','0',{},'pending',{hash:'c'.repeat(64)}),0);
+ await T('signature image must be an embedded PNG',sign(E,'P1','e@b.ly','0',{},'pending',{img:'https://evil.example/x.png'}),0);
+ await T('signature image over the size limit denied',sign(E,'P1','e@b.ly','0',{},'pending',{img:IMG+'A'.repeat(50000)}),0);
+ await T('signature needs an image',sign(E,'P1','e@b.ly','0',{},'pending',{img:''}),0);
+ await T('first signer cannot mark it fully signed',sign(E,'P1','e@b.ly','0',{},'signed'),0);
+ await T('signer cannot change the title while signing',E.doc('esign/P1').update({title:'x',sigs:{'0':SG('e@b.ly')},signedBy:['e@b.ly'],status:'pending',log:[{a:'create'},{a:'sign'}]}),0);
+ await T('signer cannot rewrite the log',sign(E,'P1','e@b.ly','0',{},'pending',null,[{a:'forged'},{a:'sign'}]),0);
+ await T('signature in the wrong slot denied',sign(E,'P1','e@b.ly','5',{},'pending'),0);
+ await T('first signer signs',sign(E,'P1','e@b.ly','0',{},'pending'),1);
+ await T('cannot sign twice',E.doc('esign/P1').update({signedBy:['e@b.ly','e@b.ly'],status:'pending',log:[{a:'create'},{a:'sign'},{a:'sign'}]}),0);
+ const p1=(await A.doc('esign/P1').get()).data();
+ await T('second signer cannot alter the first signature',WV.doc('esign/P1').update({sigs:{'0':Object.assign({},p1.sigs['0'],{img:'data:forged'}),'1':SG('wv@b.ly')},signedBy:['e@b.ly','wv@b.ly'],status:'signed',log:[{a:'create'},{a:'sign'},{a:'sign'}]}),0);
+ await T('last signer must mark it signed',WV.doc('esign/P1').update({sigs:Object.assign({},p1.sigs,{'1':SG('wv@b.ly')}),signedBy:['e@b.ly','wv@b.ly'],status:'pending',log:[{a:'create'},{a:'sign'},{a:'sign'}]}),0);
+ await T('viewer signer signs last and completes',WV.doc('esign/P1').update({sigs:Object.assign({},p1.sigs,{'1':SG('wv@b.ly')}),signedBy:['e@b.ly','wv@b.ly'],status:'signed',log:[{a:'create'},{a:'sign'},{a:'sign'}]}),1);
+ await T('cannot sign an expired document',sign(E,'P3','e@b.ly','0',{},'pending'),0);
+ await T('cannot sign a cancelled document',sign(E,'C1','e@b.ly','0',{},'pending'),0);
+ await T('cannot sign a draft',sign(E,'N1','e@b.ly','0',{},'pending'),0);
+ await T('single signer completes at once',sign(E,'P4','e@b.ly','0',{},'signed'),1);
+ // reject
+ await T('non-signer cannot reject',N.doc('esign/P2').update({status:'rejected',reject:{by:'nounit@b.ly',at:NOW(),reason:'r'},log:[{a:'create'},{a:'reject'}]}),0);
+ await T('cannot reject in another name',E.doc('esign/P2').update({status:'rejected',reject:{by:'wv@b.ly',at:NOW(),reason:'r'},log:[{a:'create'},{a:'reject'}]}),0);
+ await T('signer rejects',E.doc('esign/P2').update({status:'rejected',reject:{by:'e@b.ly',at:NOW(),reason:'r'},log:[{a:'create'},{a:'reject'}]}),1);
+ await T('cannot sign after a rejection',sign(WV,'P2','wv@b.ly','0',{},'pending'),0);
+ // cancel
+ await T('signer cannot cancel',E.doc('esign/P5').update({status:'cancelled',log:[{a:'create'},{a:'cancel'}]}),0);
+ await T('owner cannot jump to signed',W.doc('esign/P5').update({status:'signed',log:[{a:'create'},{a:'x'}]}),0);
+ await T('owner cancels',W.doc('esign/P5').update({status:'cancelled',log:[{a:'create'},{a:'cancel'}]}),1);
+ await T('admin cancels another pending document',A.doc('esign/N2').update({status:'cancelled',log:[{a:'create'},{a:'cancel'}]}),1);
+ // stamp
+ const ST=(by,o)=>({stamp:Object.assign({by,name:'n',at:NOW(),ts:'t',hash:H,img:IMG},o||{}),log:[{a:'create'},{a:'stamp'}]});
+ await T('owner who is not a keeper cannot stamp',W.doc('esign/S1').update(ST('w@b.ly')),0);
+ await T('signer cannot stamp',E.doc('esign/S1').update(ST('e@b.ly')),0);
+ await T('keeper cannot stamp in another name',G.doc('esign/S1').update(ST('admin@b.ly')),0);
+ await T('stamp needs the server time',G.doc('esign/S1').update(ST('gm@b.ly',{at:new Date('2020-01-01')})),0);
+ await T('stamp needs the document digest',G.doc('esign/S1').update(ST('gm@b.ly',{hash:'x'})),0);
+ await T('keeper cannot change the status while stamping',G.doc('esign/S1').update(Object.assign(ST('gm@b.ly'),{status:'pending'})),0);
+ await T('keeper stamps a fully signed document',G.doc('esign/S1').update(ST('gm@b.ly')),1);
+ await T('cannot stamp twice',A.doc('esign/S1').update(Object.assign(ST('admin@b.ly'),{log:[{a:'create'},{a:'stamp'},{a:'stamp'}]})),0);
+ await T('admin stamps',A.doc('esign/S2').update(ST('admin@b.ly')),1);
+ await T('cannot stamp before all signatures',A.doc('esign/P3').update(ST('admin@b.ly')),0);
+ // delete
+ await T('owner cannot delete a sent document',W.doc('esign/P3').delete(),0);
+ await T('signer cannot delete',E.doc('esign/N1').delete(),0);
+ await T('owner deletes own draft',W.doc('esign/N1').delete(),1);
+ await T('admin deletes any',A.doc('esign/C1').delete(),1);
+ // saved signature
+ await T('user saves own signature',W.doc('esign_sig/w@b.ly').set({img:IMG,name:'W',title:'t',updatedAt:'t'}),1);
+ await T('viewer saves own signature',WV.doc('esign_sig/wv@b.ly').set({img:IMG,name:'WV',title:'',updatedAt:'t'}),1);
+ await T('user reads own signature',E.doc('esign_sig/e@b.ly').get(),1);
+ await T('user cannot read another signature',W.doc('esign_sig/e@b.ly').get(),0);
+ await T('admin cannot read another signature',A.doc('esign_sig/e@b.ly').get(),0);
+ await T('user cannot write another signature',W.doc('esign_sig/e@b.ly').set({img:IMG,name:'x',title:'',updatedAt:'t'}),0);
+ await T('oversized signature denied',W.doc('esign_sig/w@b.ly').set({img:IMG+'A'.repeat(50000),name:'W',title:'',updatedAt:'t'}),0);
+ await T('saved signature must be an embedded PNG',W.doc('esign_sig/w@b.ly').set({img:'<svg onload=alert(1)>',name:'W',title:'',updatedAt:'t'}),0);
+ await T('signature extra field denied',W.doc('esign_sig/w@b.ly').set({img:IMG,name:'W',title:'',updatedAt:'t',admin:true}),0);
+ await T('listing signatures denied',A.collection('esign_sig').get(),0);
+ await T('user deletes own signature',W.doc('esign_sig/w@b.ly').delete(),1);
+ // company stamp
+ await T('admin reads the stamp',A.doc('esign_cfg/stamp').get(),1);
+ await T('keeper reads the stamp',G.doc('esign_cfg/stamp').get(),1);
+ await T('others cannot read the stamp',W.doc('esign_cfg/stamp').get(),0);
+ await T('keeper cannot change the stamp',G.doc('esign_cfg/stamp').set({img:IMG,keepers:['gm@b.ly','w@b.ly'],by:'gm@b.ly',at:'t'}),0);
+ await T('editor cannot make himself a keeper',W.doc('esign_cfg/stamp').set({img:IMG,keepers:['w@b.ly'],by:'w@b.ly',at:'t'}),0);
+ await T('stamp must be an embedded PNG',A.doc('esign_cfg/stamp').set({img:'javascript:alert(1)',keepers:[],by:'admin@b.ly',at:'t'}),0);
+ await T('admin saves the stamp',A.doc('esign_cfg/stamp').set({img:IMG,keepers:['gm@b.ly'],by:'admin@b.ly',at:'t'}),1);
+ await T('admin cannot save the stamp in another name',A.doc('esign_cfg/stamp').set({img:IMG,keepers:[],by:'gm@b.ly',at:'t'}),0);
+ await T('other esign_cfg documents denied',A.doc('esign_cfg/other').set({img:IMG,keepers:[],by:'admin@b.ly',at:'t'}),0);
+ // the file of a document
+ await T('signer reads the document file',E.doc('files/EF').get(),1);
+ await T('signer reads the document file chunk',WV.doc('files/EF_0').get(),1);
+ await T('outsider cannot read the document file',N.doc('files/EF_0').get(),0);
+ await T('keeper cannot read a pending document file',G.doc('files/PF_0').get(),0);
+ await T('keeper reads the file of a signed document',G.doc('files/SF_0').get(),1);
+ await T('uploader creates a file scoped to a new document',W.doc('files/NEWF').set({name:'n.pdf',n:1,byEmail:'w@b.ly',scope:{k:'esign',id:'NEWDOC'}}),1);
+ await T('uploader adds its chunk',W.doc('files/NEWF_0').set({d:'x'}),1);
+ await T('owner cannot delete the chunk of a sent document',W.doc('files/EF_0').delete(),0);
+ await T('owner cannot delete the file of a sent document',W.doc('files/EF').delete(),0);
+ await T('owner cannot re-scope the file of a sent document',W.doc('files/EF').update({scope:{k:'all'}}),0);
+ await env.withSecurityRulesDisabled(async c=>{const db=c.firestore();await db.doc('esign/D2').set(ED());await db.doc('files/DF').update({scope:{k:'esign',id:'D2'}})});
+ await T('owner deletes the chunk of a draft',W.doc('files/DF_0').delete(),1);
+ await T('owner deletes the file of a draft',W.doc('files/DF').delete(),1);
+ await T('admin deletes the file of a signed document',A.doc('files/SF_0').delete(),1);}
 console.log(`PASS ${pass} FAIL ${fail}`);await env.cleanup();process.exit(fail?1:0);
