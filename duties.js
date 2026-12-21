@@ -76,13 +76,15 @@ const srcLabel=s=>s?(tr(s.title,s.en)||tr(...(SRC_KIND[s.kind]||SRC_KIND.other))
 const DT={list:new Map(),unit:'',loaded:false,err:'',subs:[],roles:null,rulesOk:null,
   ui:{tab:'guide',unit:'',q:'',f:'open',scope:'all',u:'',vw:'list',kq:''}};
 S.dt=DT;
+/* نقاط ربط لمساحات العمل والتقارير الدورية (dutywork.js و periodic.js): تبويبات إضافية، زر الأداة في بطاقة المهمة، شريط أعلى صفحة الجهة، ومصدر إضافي للتغطية */
+const HK={tabs:{},page:null,dutyBtn:null,unitTop:null,covered:null,hero:null};
 const myU=()=>DT.unit;
 const seesAll=()=>isAdmin()||myU()==='gm'||myU()==='board';
 const canIssue=()=>canWrite()&&targets().length>0;
 function targets(){return isAdmin()||myU()==='gm'?MAIN.slice():myU()&&myU()!=='board'?[myU()]:[]}
 const issuerSide=a=>canWrite()&&(isAdmin()||myU()==='gm'||myU()===a.fromUnit);
-const doerSide=a=>canWrite()&&myU()===a.toUnit;
-const visible=a=>seesAll()||a.fromUnit===myU()||a.toUnit===myU();
+const doerSide=a=>canWrite()&&!!myU()&&(myU()===a.toUnit||myU()===a.subUnit);
+const visible=a=>seesAll()||a.fromUnit===myU()||a.toUnit===myU()||(!!myU()&&a.subUnit===myU())||(myU()==='gm-fo'&&a.fromUnit==='gm');
 
 function apply(qs,tag){
   qs.docChanges().forEach(ch=>{const id=ch.doc.id;if(ch.type==='removed'){const o=DT.list.get(id);if(o){o._t.delete(tag);if(!o._t.size)DT.list.delete(id)}}
@@ -98,7 +100,9 @@ async function start(){
   const onErr=e=>{console.warn('assignments',e);DT.loaded=true;DT.err=e.code||e.message;if(e.code==='permission-denied')DT.rulesOk=false;refresh()};
   if(seesAll())DT.subs.push(col.onSnapshot(qs=>{DT.rulesOk=true;apply(qs,'all')},onErr));
   else if(DT.unit){DT.subs.push(col.where('fromUnit','==',DT.unit).onSnapshot(qs=>{DT.rulesOk=true;apply(qs,'from')},onErr));
-    DT.subs.push(col.where('toUnit','==',DT.unit).onSnapshot(qs=>apply(qs,'to'),onErr))}
+    DT.subs.push(col.where('toUnit','==',DT.unit).onSnapshot(qs=>apply(qs,'to'),onErr));
+    if(!MAIN.includes(DT.unit))DT.subs.push(col.where('subUnit','==',DT.unit).onSnapshot(qs=>apply(qs,'sub'),()=>{}));
+    if(DT.unit==='gm-fo')DT.subs.push(col.where('fromUnit','==','gm').onSnapshot(qs=>apply(qs,'gm'),()=>{}))}
   else DT.loaded=true;
   refresh();
   try{if(localStorage.getItem('cm_view')==='duties'&&S.view!=='duties')go('duties')}catch(e){}
@@ -133,7 +137,7 @@ function unitTree(id){return [id,...orgAll(id).map(o=>o.id)]}
 const deptUnits=id=>id==='gm'?['gm']:unitTree(id);
 function coverage(id){const units=deptUnits(id).filter(u=>dutiesOf(u).length);let tot=0,hit=0;
   units.forEach(u=>{const ds=dutiesOf(u);tot+=ds.length;ds.forEach((_,i)=>{const n=String(i+1);
-    if((S.records||[]).some(r=>r.unit===u&&String(r.duty)===n)||all().some(a=>(a.dutyUnit||a.toUnit)===u&&String(a.duty)===n))hit++})});
+    if((S.records||[]).some(r=>r.unit===u&&String(r.duty)===n)||all().some(a=>(a.dutyUnit||a.toUnit)===u&&String(a.duty)===n)||(HK.covered&&HK.covered(u,i+1)))hit++})});
   return {tot,hit,pct:tot?Math.round(hit/tot*100):0}}
 function deptList(id){return all().filter(a=>deptOf(a.toUnit)===id)}
 
@@ -193,7 +197,7 @@ function viewDuties(){
   ${DT.err&&DT.err!=='failed-precondition'?`<div class="banner">${esc(tr('تعذّر تحميل التكليفات','Could not load assignments'))} (${esc(DT.err)}). ${isAdmin()?esc(tr('انشر ملف القواعد الجديد firestore.rules في لوحة Firebase (Firestore ← Rules ← Publish).','Publish the new firestore.rules in the Firebase console (Firestore → Rules → Publish).')):''}</div>`:''}
   ${!isAdmin()&&!myU()?`<div class="banner info">${esc(tr('حسابك غير مربوط بأي إدارة، لذلك لا تظهر لك التكليفات. اطلب من مدير النظام ربط بريدك بإدارتك.','Your account is not linked to a department, so no assignments are shown. Ask the administrator to link it.'))}</div>`:''}
   <div class="dt-tabs" role="tablist">${TABS.map(([k,a,e])=>`<button role="tab" data-dt-tab="${k}" aria-selected="${u.tab===k}">${esc(tr(a,e))}${k==='tasks'&&st.open?` <span class="num dt-tc">${st.open}</span>`:''}</button>`).join('')}</div>
-  <div id="dt-body">${u.tab==='tasks'?viewTasks():u.tab==='kpi'?viewKpi():u.tab==='access'?viewAccess():u.unit&&ORG_BY.get(u.unit)?viewUnit(u.unit):viewGuide()}</div>`;
+  <div id="dt-body">${HK.tabs[u.tab]?HK.tabs[u.tab]():u.tab==='guide'&&HK.page&&u.tool?HK.page():u.tab==='tasks'?viewTasks():u.tab==='kpi'?viewKpi():u.tab==='access'?viewAccess():u.unit&&ORG_BY.get(u.unit)?viewUnit(u.unit):viewGuide()}</div>`;
 }
 
 /* ----- guide ----- */
@@ -233,7 +237,7 @@ function dutyRow(id,d,n){const L=all().filter(a=>(a.dutyUnit||a.toUnit)===id&&St
    <p>${esc(dutyTxt(d))}</p>
    <div class="dt-du-m">${L.length?`<button type="button" data-dt-duty="${id}|${n}"><b class="num">${op}</b> ${esc(tr('مفتوح','open'))}${lt?` · <b class="num crit">${lt}</b> ${esc(tr('متأخر','late'))}`:''} · <b class="num">${dn}</b> ${esc(tr('منجز','done'))}</button>`:`<span class="muted">${esc(tr('لا تكليفات بعد','No assignments yet'))}</span>`}
     ${rc?`<span><b class="num">${rc}</b> ${esc(tr('سجل','records'))}</span>`:''}
-    ${canIssue()&&targets().includes(deptOf(id))?`<button type="button" class="btn sm dt-assign" data-dt="new" data-u="${id}" data-n="${n}">${DI.send}${esc(tr('تكليف','Assign'))}</button>`:''}</div></div></li>`}
+    ${canIssue()&&targets().includes(deptOf(id))?`<button type="button" class="btn sm dt-assign" data-dt="new" data-u="${id}" data-n="${n}">${DI.send}${esc(tr('تكليف','Assign'))}</button>`:''}${HK.dutyBtn?HK.dutyBtn(id,d,n):''}</div></div></li>`}
 function viewUnit(id){const o=ORG_BY.get(id),m=META[id]||{},src=m.src,ds=dutiesOf(id),dep=deptOf(id),s=stats(all().filter(a=>a.toUnit===id||(a.dutyUnit===id))),c=coverage(id);
   const subs=orgAll(id).filter(x=>dutiesOf(x.id).length);
   const lead=ORG_DUTIES[id]?tr(ORG_DUTIES[id].lead,m.leadEn):'';
@@ -245,6 +249,7 @@ function viewUnit(id){const o=ORG_BY.get(id),m=META[id]||{},src=m.src,ds=dutiesO
    <div class="dt-uh-a">${canIssue()&&targets().includes(dep)&&ds.length?`<button class="btn sm primary" data-dt="new" data-u="${id}">${DI.send}${esc(tr('تكليف جديد','New assignment'))}</button>`:''}
     <button class="btn sm" data-dt="print-unit" data-u="${id}">${DI.print}${esc(tr('بطاقة المهام PDF','Duties card PDF'))}</button>
     <button class="btn sm ghost" data-dt-orgdash="${id}">${esc(tr('سجل الإدارة ولوحتها','Records & dashboard'))}</button>${isAdmin()?`<button class="btn sm ghost" data-dt="add-duties" data-u="${id}">${I.edit||''}${esc(tr('تعديل المهام','Edit duties'))}</button>`:''}</div></section>
+  ${HK.unitTop?HK.unitTop(id):''}
   ${m.purpose?`<section class="panel dt-purpose"><h3 class="section-title">${esc(tr('الغرض من الوظيفة','Job purpose'))}</h3><ul>${m.purpose.map(p=>`<li>${esc(tr(p[0],p[1]))}</li>`).join('')}</ul></section>`:''}
   ${ds.length?`<section class="panel"><h3 class="section-title">${esc(tr('المهام والاختصاصات','Duties & responsibilities'))} <small>${ds.length}</small></h3>${lead?`<p class="od-lead">${esc(lead)}</p>`:''}<ol class="dt-dus">${ds.map((d,i)=>dutyRow(id,d,i+1)).join('')}</ol></section>`
    :`<section class="panel dt-await"><b>${esc(tr('لم تصل وثيقة مهام هذه الجهة بعد','This unit’s duties document has not arrived yet'))}</b><p class="muted">${esc(tr('عند وصولها تُضاف في ملف duties-data.js أو من زر «إضافة مهام إدارة» فتظهر هنا مباشرة.','When it arrives, add it in duties-data.js or with “Add department duties” and it appears here.'))}</p>${isAdmin()?`<button class="btn sm primary" data-dt="add-duties" data-u="${id}">${I.plus}${esc(tr('إضافة مهام هذه الجهة','Add this unit’s duties'))}</button>`:''}</section>`}
@@ -538,8 +543,8 @@ function setTab(t,extra){Object.assign(DT.ui,{tab:t},extra||{});render();const b
 document.addEventListener('click',async e=>{
   const go2=e.target.closest('[data-dt-go]');if(go2){e.preventDefault();const u=go2.dataset.dtGo;Object.assign(DT.ui,{tab:go2.dataset.dtTab2||'guide',unit:u||''});go('duties');return}
   if(S.view!=='duties'&&!e.target.closest('.drawer[data-dt]'))return;
-  const tab=e.target.closest('[data-dt-tab]');if(tab){const ex={};if(tab.dataset.dtF)ex.f=tab.dataset.dtF;if(tab.dataset.dtTab==='guide')ex.unit='';setTab(tab.dataset.dtTab,ex);if(tab.dataset.dtCov){const c=document.getElementById('dt-cov');if(c)c.scrollIntoView({behavior:'smooth'})}return}
-  const un=e.target.closest('[data-dt-unit]');if(un&&!e.target.closest('[data-dt]')){DT.ui.unit=un.dataset.dtUnit;DT.ui.tab='guide';render();window.scrollTo(0,0);return}
+  const tab=e.target.closest('[data-dt-tab]');if(tab){const ex={tool:null};if(tab.dataset.dtF)ex.f=tab.dataset.dtF;if(tab.dataset.dtTab==='guide')ex.unit='';setTab(tab.dataset.dtTab,ex);if(tab.dataset.dtCov){const c=document.getElementById('dt-cov');if(c)c.scrollIntoView({behavior:'smooth'})}return}
+  const un=e.target.closest('[data-dt-unit]');if(un&&!e.target.closest('[data-dt]')){DT.ui.tool=null;DT.ui.unit=un.dataset.dtUnit;DT.ui.tab='guide';render();window.scrollTo(0,0);return}
   const uk=e.target.closest('[data-dt-unit-k],[data-dt-kpiu]');if(uk){setTab('tasks',{u:uk.dataset.dtUnitK||uk.dataset.dtKpiu,f:'all',duty:''});return}
   const of=e.target.closest('[data-org-focus-dt]');if(of){DT.ui.unit=of.dataset.orgFocusDt;render();window.scrollTo(0,0);return}
   const du=e.target.closest('[data-dt-duty]');if(du){setTab('tasks',{duty:du.dataset.dtDuty,f:du.dataset.dtDuty?'all':DT.ui.f,u:''});return}
@@ -669,4 +674,5 @@ document.addEventListener('keydown',e=>{if(e.key!=='Enter'&&e.key!==' ')return;c
 renderNav();if(S.view==='duties'||S.view==='dash')render();
 start();
 window.__assignments=()=>[...DT.list.values()];
+window.__dt={DT,HK,TABS,META,MAIN,STATUS,DI,me,isAdmin,canWrite,myU,seesAll,all,stats,coverage,dutiesOf,dutyTag,dutyTxt,uTitle,uShort,deptOf,unitTree,deptUnits,isOpen,isLate,issuerSide,doerSide,openTask,setTab,refresh,errMsg,typeL,tr};
 })();
