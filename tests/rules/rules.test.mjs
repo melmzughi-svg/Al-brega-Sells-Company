@@ -336,6 +336,9 @@ await T('editor writes access-review denied',W.doc('config/access-review').set({
   await T('margin: ca editor saves prices',CA.doc('margin/prices').set(mp()),1);
   await T('margin: ca editor updates prices',CA.doc('margin/prices').set(mp({target:20})),1);
   await T('margin: gm editor saves prices',G.doc('margin/prices').set(mp({updatedBy:'gm@b.ly'})),1);
+  await T('margin: ca editor saves the Brega share rule',CA.doc('margin/prices').set(mp({brega:[{from:'2026-12-22',mode:'L',v:0.0689,by:'CA',at:'2026-12-22T00:00:00Z',why:'x'}]})),1);
+  await T('margin: Brega share rule must be a list',CA.doc('margin/prices').set(mp({brega:'0.0689'})),0);
+  await T('margin: w editor cannot change the Brega share rule',W.doc('margin/prices').set(mp({updatedBy:'w@b.ly',brega:[{from:'2026-12-22',mode:'L',v:1}]})),0);
   await T('margin: ca viewer reads',CAV.doc('margin/prices').get(),1);
   await T('margin: board reads',B.doc('margin/prices').get(),1);
   await T('margin: w cannot read costs',W.doc('margin/prices').get(),0);

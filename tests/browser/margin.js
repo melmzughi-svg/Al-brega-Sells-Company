@@ -57,7 +57,7 @@ const near = (a, b) => Math.abs(a - b) <= Math.max(0.02, Math.abs(b) * 1e-6);
     const A = await page.evaluate(() => { const a = window.__pm.agg(window.__pm.rowsAll()); return { rev: a.rev, cogs: a.cogs, gp: a.gp, m: a.m }; });
     out.profitMatches = near(A.gp, calc.gp) && near(A.rev, calc.rev);
     out.marginMatches = near(A.m, calc.gp * 100 / calc.rev);
-    out.kpis = await page.evaluate(() => document.querySelectorAll('#view .an-kpis .kpi').length === 8);
+    out.kpis = await page.evaluate(() => document.querySelectorAll('#view .an-kpis .kpi').length === 10);
     out.reading = await page.evaluate(() => document.querySelectorAll('#view .sm-ins li').length >= 4);
     out.chart = await page.evaluate(() => document.querySelectorAll('#view .sm-col').length === 2);
     out.powerBiExport = await page.evaluate(() => !!document.querySelector('#view [data-pm="export"] + .bi-btn[data-bi="exp"]'));
@@ -80,6 +80,41 @@ const near = (a, b) => Math.abs(a - b) <= Math.max(0.02, Math.abs(b) * 1e-6);
     out.simulator = await page.evaluate(() => document.querySelectorAll('#pm-sim-out > div').length === 8 && /\+/.test(document.getElementById('pm-sim-out').textContent));
     await page.fill('#pm-c-cost', '100'); await page.fill('#pm-c-m', '20'); await page.fill('#pm-c-price', '125'); await page.waitForTimeout(200);
     out.calculator = await page.evaluate(() => { const t = document.getElementById('pm-calc-out').textContent; return /125/.test(t) && /25%/.test(t) && /20%/.test(t); });
+    // Brega / River / Corporation shares as in the fuel report (Aug 2026): every customer here is a fuel station (own-retail channel),
+    // so the Corporation keeps its distribution-company share (gasoline 0, diesel −0.005/L) and Brega the rest; the foreign customer: 0.0689/L, no River
+    const br = await page.evaluate(c => { const P = window.__pm; let b = 0, rv = 0, n = 0, amt = 0;
+      P.rowsAll().forEach(r => { const x = P.line(r); if (!x.ok || r.u !== 'م³') return; const L = r.q * 1000, d = /ديزل/.test(r.pn);
+        const riv = x.fx ? 0 : L * (d ? 0.025 : 0.02), bb = x.fx ? L * 0.0689 : x.rev - riv - L * (d ? -0.005 : 0); b += bb; rv += riv; n += x.rev - bb - riv; amt += x.rev; });
+      const a = P.agg(P.rowsAll()); return { b, rv, n, amt, ab: a.br.b, ar: a.br.riv, an: a.br.noc, aamt: a.br.amt, miss: a.br.miss.size }; }, c0);
+    out.bregaShareMath = near(br.ab, br.b) && near(br.ar, br.rv) && near(br.an, br.n) && near(br.aamt, br.amt) && br.b > 0 && br.miss === 1;
+    out.bregaKpis = await page.evaluate(() => /حصة شركة البريقة/.test(document.querySelector('#view .an-kpis').textContent) && /حصة المؤسسة الوطنية للنفط/.test(document.querySelector('#view .an-kpis').textContent) && /النهر/.test(document.querySelector('#view .an-kpis').textContent));
+    // the report's own lines, reproduced exactly
+    out.bregaReportLines = await page.evaluate(() => { const S = window.BregaShare, eq = (a, b) => Math.abs(a - b) < 0.01;
+      const t = (x, B, R, N) => { const s = S.split(x); return s.ok && eq(s.brega, B) && eq(s.river, R) && eq(s.noc, N); };
+      return t({ pn: 'بنزين', q: 6928000, u: 'لتر', amount: 1039200, ch: 'باقي الزبائن' }, 477339.2, 138560, 423300.8)
+        && t({ pn: 'بنزين', q: 84360000, u: 'لتر', amount: 11810400, ch: 'محطات خاصة' }, 10123200, 1687200, 0)
+        && t({ pn: 'بنزين', q: 582293000, u: 'لتر', amount: 51765847.7, ch: 'شركات التوزيع' }, 40119987.7, 11645860, 0)
+        && t({ pn: 'الديزل', q: 27147000, u: 'لتر', amount: 4072050, ch: 'وزارة الدفاع' }, 1870428.3, 678675, 1522946.7)
+        && t({ pn: 'الديزل', q: 9294500, u: 'لتر', amount: 1394175, ch: 'مبيعات مباشرة' }, 1208285, 232362.5, -46472.5)
+        && t({ pn: 'كيروسين الطيران', q: 1445533, u: 'لتر', amount: 8226075.093, fx: true }, 99597.2237, 0, 8126477.8693)
+        && t({ pn: 'كيروسين منزلي', q: 3210000, u: 'لتر', amount: 3466800 }, 221169, 64200, 3181431)
+        && t({ pn: 'الزيت الثقيل', q: 80643906, u: 'لتر', amount: 2903180.616 }, 5556365.1234, 0, -2653184.5074)
+        && t({ pn: 'أسطوانات 11', q: 16310, u: 'اسطوانة', amount: 6440.819, ch: 'شركات التوزيع' }, 38946.649, 4077.5, -36583.33)
+        && t({ pn: 'أسطوانات 11', q: 812070, u: 'اسطوانة', amount: 1015087.5, ch: 'موزعي الغاز' }, 2633543.01, 203017.5, -1821473.01)
+        && t({ pn: 'أسطوانات 15', q: 302024, u: 'اسطوانة', amount: 604048, ch: 'مبيعات مباشرة' }, 1054969.832, 75506, -526427.832)
+        && t({ pn: 'الغاز المسال', q: 1510.3, u: 'طن', amount: 100434.95 }, 285748.76, 0, -185313.81)
+        && !S.split({ pn: 'مياة النضائد', q: 20, u: 'لتر', amount: 46.742 }).ok; });
+    // the invoice calculator
+    await page.click('#view [data-brega="calc"]'); await page.waitForTimeout(300);
+    await page.fill('#dlg [data-bs-k="pn"]', 'بنزين ممتاز'); await page.fill('#dlg [data-bs-k="q"]', '20000'); await page.fill('#dlg [data-bs-k="price"]', '0.15'); await page.waitForTimeout(200);
+    out.bregaCalc = await page.evaluate(() => { const t = document.getElementById('bs-out').textContent.replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/[^0-9]/g, ' '); const z = t.replace(/\s+/g, ''); return /137800/.test(z) && /40000/.test(z) && /122200/.test(z); });
+    // a new rule (percent) applies from its date only; earlier months keep 0.0689 per litre
+    await page.click('#dlg [data-brega="rule"]'); await page.waitForTimeout(300);
+    await page.selectOption('#bs-mode', 'pct'); await page.fill('#bs-v', '6.89'); await page.fill('#bs-from', '2027-01-01'); await page.fill('#bs-why', 'اختبار');
+    await page.click('#dlg [data-brega="save-rule"]'); await page.waitForTimeout(800);
+    out.bregaRuleSaved = await page.evaluate(() => { const l = window.__FBLOG.filter(x => x[0] === 'set' && x[1] === 'margin' && x[2] === 'prices').pop(); const S = window.BregaShare;
+      return !!l && l[3].brega.length === 1 && l[3].brega[0].mode === 'pct' && l[3].brega[0].v === 6.89 && S.ruleAt('2026-09-15').mode === 'L' && S.ruleAt('2026-09-15').v === 0.0689 && S.ruleAt('2027-02-01').mode === 'pct'
+        && Math.abs(S.split({ pn: 'ديزل', q: 1000, u: 'لتر', amount: 150, date: '2027-02-01' }).brega - 10.335) < 1e-9 && window.__FBLOG.some(x => x[0] === 'set' && x[1] === 'log' && x[3].action === 'brega-share'); });
     // price list import
     const pl = await page.evaluate(async () => __pmXlsx('prices', 'قائمة الأسعار', [{ 'رمز المنتج': '16291', 'اسم المنتج': 'غاز البترول المسال', 'تكلفة الوحدة': 8.5, 'السعر المحلي': 11, 'سعر الأجانب': 3.2, 'تاريخ السريان': '2026-10-01' }]));
     await put(page, 'prices.xlsx', pl);
