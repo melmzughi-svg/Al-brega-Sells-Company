@@ -122,11 +122,16 @@ function needVerify(u,sent){const o=screen(`<div class="lg-card">${BRAND}<p styl
 /* الجلسة الخاملة: خروج تلقائي بعد 30 دقيقة دون نشاط */
 const IDLE_MS=30*60*1000;let idleT=null;function idleReset(){if(!ME)return;clearTimeout(idleT);idleT=setTimeout(idleOut,IDLE_MS)}
 /* offline, signing out would lock the user out until the internet returns and strand unsynced work: wait for the connection and the sync first */
-function idleOut(){const sy=window.__sync;if(sy&&(!navigator.onLine||sy.count()>0)){sy.idle().then(()=>{if(ME)idleOut()});return}try{sessionStorage.setItem('cm_idle','1')}catch(e){}AUTH.signOut().then(()=>location.reload())}
+function idleOut(){const sy=window.__sync;if(sy&&(!navigator.onLine||sy.count()>0)){sy.idle().then(()=>{if(ME)idleOut()});return}try{sessionStorage.setItem('cm_idle','1')}catch(e){}signOutClean(true)}
+/* الخروج يمسح نسخة البيانات المحفوظة على الجهاز (ذاكرة Firestore دون اتصال وصلاحية الدخول المحفوظة)،
+   حتى لا يقرأها من يستعمل الجهاز نفسه بعد الخروج. تبقى النسخة فقط إن كانت عليها تعديلات لم تُرفع بعد، فتُرفع عند الدخول التالي. */
+function signOutClean(wipe){return AUTH.signOut().then(async()=>{if(!wipe)return;
+  try{Object.keys(localStorage).filter(k=>k.indexOf('cm_role_')===0).forEach(k=>localStorage.removeItem(k))}catch(e){}
+  try{const raw=firebase.firestore();await raw.terminate();await raw.clearPersistence()}catch(e){}}).catch(()=>{}).then(()=>location.reload())}
 window.__safeSignOut=function(){const sy=window.__sync,n=sy?sy.count():0;
   if(n>0&&!confirm('لديك تعديلات محفوظة على هذا الجهاز لم تُرفع بعد إلى قاعدة البيانات. ستُرفع عند دخولك من جديد بالحساب نفسه وعلى الجهاز نفسه.\n\nهل تريد الخروج الآن؟'))return;
   if(!navigator.onLine&&!confirm('أنت غير متصل بالإنترنت. بعد الخروج لن تتمكن من الدخول مرة أخرى حتى يعود الاتصال.\n\nهل تريد الخروج الآن؟'))return;
-  AUTH.signOut().then(()=>location.reload())};
+  signOutClean(n===0)};
 ['click','keydown','mousemove','touchstart','scroll','visibilitychange'].forEach(ev=>document.addEventListener(ev,idleReset,{passive:true}));
 /* إعادة التحقق قبل الإجراءات الحساسة (منح الصلاحيات وإزالتها): كلمة المرور مرة أخرى إن مضى على الدخول أكثر من 5 دقائق */
 let lastAuthAt=0;
