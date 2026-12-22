@@ -539,10 +539,13 @@ async function saveOne(P,replace){const FS=window.__fs(),m=me();const bid='b'+Da
   await FS.collection(COL).doc(bid).set({kind:'batch',file:String(P.file||'').slice(0,200),sheet:'ar',from:P.from,to:P.to,rows:nRows(P),parts:chunks.length,
     value:r2(sum(X.cs,c=>Math.max(0,c.bal))),returns:r2(sum(X.cs,'coll')),createdBy:m.email,by:String(m.name||m.email||'').slice(0,120),at:new Date().toISOString()});
   for(const o of old)await delBatch(o,true);
+  /* إن فُتحت اللوحة من بطاقة مهمة يُقيَّد الاستيراد على المهمة (dutywork.js) */
+  try{if(window.__dw&&window.__dw.note)window.__dw.note('debt',COL,bid,'استيراد بيانات الديون: '+(P.file||'')+' · '+P.from+' – '+P.to)}catch(e){}
   try{await FS.collection('log').add({at:firebase.firestore.FieldValue.serverTimestamp(),ts:new Date().toISOString(),user:m.email,name:m.name||'',action:'استيراد بيانات الديون',col:COL,id:bid,summary:`${P.file||''} · ${P.from} – ${P.to} · ${P.cust.length} زبون · ${P.inv.length} فاتورة`})}catch(e){}}
 async function delBatch(b,quiet){const FS=window.__fs();const ops=[];for(let i=0;i<(b.parts||0);i++)ops.push(FS.collection(COL).doc(b.id+'_p'+i));
   for(let i=0;i<ops.length;i+=400){const bt=FS.batch();ops.slice(i,i+400).forEach(r=>bt.delete(r));await bt.commit()}
   await FS.collection(COL).doc(b.id).delete();
+  if(!quiet){try{if(window.__dw&&window.__dw.note)window.__dw.note('debt',COL,b.id,'حذف ملف الديون: '+(b.file||''))}catch(e){}}
   if(!quiet){const m=me();try{await FS.collection('log').add({at:firebase.firestore.FieldValue.serverTimestamp(),ts:new Date().toISOString(),user:m.email,name:m.name||'',action:'حذف ملف الديون',col:COL,id:b.id,summary:`${b.file||''} · ${b.to}`})}catch(e){}}}
 
 /* ---------- page ---------- */

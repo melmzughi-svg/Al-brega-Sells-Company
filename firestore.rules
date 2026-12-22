@@ -28,8 +28,9 @@ service cloud.firestore {
     function mine(u) { return hasRole() && myUnit() != '' && myUnit() == u; }
     function str(d, k, max) { return d.get(k, '') is string && d.get(k, '').size() <= max; }
     // مكتب المتابعة ووحداته، وإدارتا المبيعات: قراءة تقارير المبيعات والتحويلات والاستلام المستوردة (لا الديون ولا هامش الربح)
-    // مكتب المتابعة ووحداته، عدا وحدة النظم والمعلومات (لا مهمة موثقة لها على بيانات المبيعات)
-    function followUp() { return hasRole() && myUnit() != 'gm-fo-is' && (myUnit() == 'gm-fo' || (myUnit() >= 'gm-fo-' && myUnit() < 'gm-fo.')); }
+    // مكتب المتابعة وقسم المعلومات وتحليل الأداء فقط: مهامهما تتناول «كافة البيانات البيعية».
+    // وحدات المناطق تقرأ شريحة مناطقها من sales_slice، ووحدة النظم والمعلومات لا مهمة موثقة لها على بيانات المبيعات.
+    function followUp() { return hasRole() && myUnit() in ['gm-fo', 'gm-fo-ip']; }
     function salesReader() { return followUp() || mine('w') || mine('e'); }
 
     // الصلاحيات: يقرأ كل مستخدم صلاحيته، ويديرها مدير النظام دون أن يتمكن من إزالة نفسه أو تخفيض صلاحيته (حماية من إقفال النظام)
@@ -277,6 +278,28 @@ service cloud.firestore {
         || (col in ['sales_report', 'transfers_report', 'receipts_report'] && salesReader()));
       allow create: if isClosures() && clxWriter() && (validClxBatch() || validClxPart());
       allow delete: if isClosures() && clxWriter();
+    }
+    // شرائح المناطق من تحليل المبيعات: نسخة من صفوف المبيعات لكل جهة ربطها مدير النظام بمناطق ومستودعات
+    // (config/dutywork.regions) ولا تقرأ الملف الكامل. المعرّف <batch>_<unit> للملف و <batch>_<unit>_p<n> لأجزائه.
+    // تقرؤها الجهة صاحبة الشريحة فقط (unit == جهتي) ومن يقرأ الملف الكامل، ويكتبها من يستورد الملف الكامل. لا تُعدَّل بعد الحفظ.
+    match /sales_slice/{id} {
+      function slcWriter() { return isAdmin() || (canWrite() && myUnit() in ['ca', 'gm']); }
+      function slcBase() { return request.resource.data.createdBy == me()
+        && request.resource.data.unit is string && request.resource.data.unit.matches('^[a-z0-9-]{1,40}$')
+        && request.resource.data.batch is string && request.resource.data.batch.matches('^[a-z0-9]{1,40}$'); }
+      function validSlcBatch() { return request.resource.data.kind == 'batch'
+        && request.resource.data.keys().hasOnly(['kind', 'batch', 'unit', 'file', 'from', 'to', 'rows', 'parts', 'sig', 'createdBy', 'at'])
+        && id == request.resource.data.batch + '_' + request.resource.data.unit
+        && str(request.resource.data, 'file', 200) && str(request.resource.data, 'from', 10) && str(request.resource.data, 'to', 10)
+        && str(request.resource.data, 'sig', 4000) && str(request.resource.data, 'at', 40)
+        && request.resource.data.rows is int && request.resource.data.parts is int && request.resource.data.parts <= 200; }
+      function validSlcPart() { return request.resource.data.kind == 'part'
+        && request.resource.data.keys().hasOnly(['kind', 'batch', 'unit', 'n', 'd', 'createdBy'])
+        && request.resource.data.n is int && request.resource.data.d is string && request.resource.data.d.size() <= 900000
+        && id == request.resource.data.batch + '_' + request.resource.data.unit + '_p' + string(request.resource.data.n); }
+      allow read: if top() || mine('ca') || salesReader() || (hasRole() && myUnit() != '' && resource.data.unit == myUnit());
+      allow create: if slcWriter() && slcBase() && (validSlcBatch() || validSlcPart());
+      allow delete: if slcWriter();
     }
     // هامش الربح (إدارة الشؤون التجارية والتحصيلات): وثيقة واحدة margin/prices بأسعار المنتجات وتكاليفها (بتاريخ سريان)
     // وسعر الصرف والهامش المستهدف وقائمة الزبائن الأجانب. بيانات مالية: تقرؤها الإدارة والإدارة العامة والمجلس والمدير،

@@ -641,7 +641,43 @@ await T('editor writes access-review denied',W.doc('config/access-review').set({
  await T('dw: admin deletes',A.doc('duty_work/n2').delete(),1);
  // imported sales data: follow-up office family and the two sales departments read sales / transfers; debts stay restricted
  await T('sales: follow-up office reads sales',FO.doc('sales_report/b1').get(),1);
- await T('sales: area unit reads sales',TR.doc('sales_report/b1').get(),1);
+ await T('sales: area unit no longer reads the full sales file',TR.doc('sales_report/b1').get(),0);
+ await T('sales: area unit cannot list the full sales file',TR.collection('sales_report').get(),0);
+ await T('sales: area unit cannot read transfers',TR.collection('transfers_report').get(),0);
+ await T('sales: area unit cannot read SMS055',TR.doc('sms055/b1').get(),0);
+ // region slices: a unit reads only the slice cut for it
+ {const SB=(o)=>Object.assign({kind:'batch',batch:'b1',unit:'gm-fo-tr',file:'f.xlsx',from:'2026-11-01',to:'2026-11-30',rows:2,parts:1,sig:'[[\"طرابلس\"],[]]',createdBy:'ca@b.ly',at:'2026-12-22T00:00:00Z'},o||{});
+  const SP=(o)=>Object.assign({kind:'part',batch:'b1',unit:'gm-fo-tr',n:0,d:'{}',createdBy:'ca@b.ly'},o||{});
+  const CAE=as('ca@b.ly'),sl=db=>db.collection('sales_slice');
+  await T('slice: importer writes a unit slice',CAE.doc('sales_slice/b1_gm-fo-tr').set(SB()),1);
+  await T('slice: importer writes its part',CAE.doc('sales_slice/b1_gm-fo-tr_p0').set(SP()),1);
+  await T('slice: importer writes another unit slice',CAE.doc('sales_slice/b1_gm-fo-ms').set(SB({unit:'gm-fo-ms'})),1);
+  await T('slice: importer writes the other part',CAE.doc('sales_slice/b1_gm-fo-ms_p0').set(SP({unit:'gm-fo-ms'})),1);
+  await T('slice: admin writes a slice',A.doc('sales_slice/b1_gm-fo-zw').set(SB({unit:'gm-fo-zw',createdBy:'admin@b.ly'})),1);
+  await T('slice: id must match batch and unit',CAE.doc('sales_slice/b1_gm-fo-sb').set(SB({unit:'gm-fo-br'})),0);
+  await T('slice: part id must match',CAE.doc('sales_slice/b1_gm-fo-tr_p3').set(SP({n:1})),0);
+  await T('slice: written in another name denied',CAE.doc('sales_slice/b1_gm-fo-sb').set(SB({unit:'gm-fo-sb',createdBy:'gm@b.ly'})),0);
+  await T('slice: extra field denied',CAE.doc('sales_slice/b1_gm-fo-sb').set(SB({unit:'gm-fo-sb',x:1})),0);
+  await T('slice: area unit cannot write its own slice',TR.doc('sales_slice/b9_gm-fo-tr').set(SB({batch:'b9',createdBy:'tr@b.ly'})),0);
+  await T('slice: follow-up office cannot write slices',FO.doc('sales_slice/b9_gm-fo-tr').set(SB({batch:'b9',createdBy:'fo@b.ly'})),0);
+  await T('slice: sales department cannot write slices',W.doc('sales_slice/b9_gm-fo-tr').set(SB({batch:'b9',createdBy:'w@b.ly'})),0);
+  await T('slice: area unit reads its slice',TR.doc('sales_slice/b1_gm-fo-tr').get(),1);
+  await T('slice: area unit lists its slice by unit',sl(TR).where('unit','==','gm-fo-tr').get(),1);
+  await T('slice: area unit viewer reads its slice',sl(TRV).where('unit','==','gm-fo-tr').get(),1);
+  await T('slice: area unit cannot read another area',TR.doc('sales_slice/b1_gm-fo-ms').get(),0);
+  await T('slice: area unit cannot read another area part',TR.doc('sales_slice/b1_gm-fo-ms_p0').get(),0);
+  await T('slice: area unit cannot query another area',sl(TR).where('unit','==','gm-fo-ms').get(),0);
+  await T('slice: area unit cannot list all slices',sl(TR).get(),0);
+  await T('slice: systems unit reads no slice',sl(as('is@b.ly')).where('unit','==','gm-fo-tr').get(),0);
+  await T('slice: section below a sales department reads no slice',WS.doc('sales_slice/b1_gm-fo-tr').get(),0);
+  await T('slice: no-unit user reads no slice',N.doc('sales_slice/b1_gm-fo-tr').get(),0);
+  await T('slice: follow-up office reads all slices',sl(FO).get(),1);
+  await T('slice: importer lists slice headers',sl(CAE).where('kind','==','batch').get(),1);
+  await T('slice: importer lists slices of a file',sl(CAE).where('batch','==','b1').get(),1);
+  await T('slice: saved slice cannot be edited',CAE.doc('sales_slice/b1_gm-fo-tr').update({rows:99}),0);
+  await T('slice: area unit cannot edit its slice',TR.doc('sales_slice/b1_gm-fo-tr').update({rows:99}),0);
+  await T('slice: area unit cannot delete its slice',TR.doc('sales_slice/b1_gm-fo-tr').delete(),0);
+  await T('slice: importer deletes a slice',CAE.doc('sales_slice/b1_gm-fo-ms_p0').delete(),1);}
  await T('sales: sales department reads sales',W.doc('sales_report/b1').get(),1);
  await T('sales: sales department reads transfers',W.collection('transfers_report').get(),1);
  await T('sales: section below a sales department does not',WS.doc('sales_report/b1').get(),0);
