@@ -307,7 +307,9 @@ service cloud.firestore {
     match /margin/{id} {
       function marginWriter() { return isAdmin() || (canWrite() && myUnit() in ['ca', 'gm']); }
       function validMargin() { return id == 'prices'
-        && request.resource.data.keys().hasOnly(['products', 'rates', 'cur', 'target', 'min', 'foreign', 'updatedBy', 'by', 'at'])
+        && request.resource.data.keys().hasOnly(['products', 'rates', 'cur', 'target', 'min', 'foreign', 'brega', 'updatedBy', 'by', 'at'])
+        // قاعدة حصة البريقة (brega-share.js): سجل بتاريخ سريان، حتى 100 قاعدة
+        && (!('brega' in request.resource.data) || (request.resource.data.brega is list && request.resource.data.brega.size() <= 100))
         && request.resource.data.updatedBy == me()
         && request.resource.data.products is list && request.resource.data.products.size() <= 400
         && request.resource.data.rates is list && request.resource.data.rates.size() <= 400
