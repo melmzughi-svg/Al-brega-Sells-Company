@@ -566,7 +566,7 @@ await T('editor writes access-review denied',W.doc('config/access-review').set({
  await T('owner deletes the file of a draft',W.doc('files/DF').delete(),1);
  await T('admin deletes the file of a signed document',A.doc('files/SF_0').delete(),1);}
 // --- unit workspaces (duty_work) and periodic reports: a department editor reads and writes its own unit and the units below it only
-{const R2={'fo@b.ly':{role:'editor',unit:'gm-fo'},'tr@b.ly':{role:'editor',unit:'gm-fo-tr'},'trv@b.ly':{role:'viewer',unit:'gm-fo-tr'},'ip@b.ly':{role:'editor',unit:'gm-fo-ip'},'wsvc@b.ly':{role:'editor',unit:'w-svc'},'head@b.ly':{role:'editor',unit:'gm-fo-tr'},'gm2@b.ly':{role:'editor',unit:'gm'}};
+{const R2={'fo@b.ly':{role:'editor',unit:'gm-fo'},'tr@b.ly':{role:'editor',unit:'gm-fo-tr'},'trv@b.ly':{role:'viewer',unit:'gm-fo-tr'},'ip@b.ly':{role:'editor',unit:'gm-fo-ip'},'wsvc@b.ly':{role:'editor',unit:'w-svc'},'head@b.ly':{role:'editor',unit:'gm-fo-tr'},'is@b.ly':{role:'editor',unit:'gm-fo-is'},'gm2@b.ly':{role:'editor',unit:'gm'}};
  const PATH=u=>u==='gm'?['gm']:u.split('-').map((_,i,a)=>a.slice(0,i+1).join('-')).filter(x=>x!=='gm');
  const WK=(o)=>{const x=Object.assign({unit:'w',duty:1,tool:'log',title:'t',date:'2026-12-21',status:'done',by:'w@b.ly',byName:'W',ts:'2026-12-21T08:00:00Z',log:[]},o||{});if(!x.path)x.path=PATH(x.unit);return x};
  const RP=(o)=>{const x=Object.assign({unit:'gm-fo-tr',kind:'m',period:'2026-11',from:'2026-11-01',to:'2026-11-30',status:'draft',notes:'',obstacles:'',recs:'',snap:'',by:'tr@b.ly',byName:'TR',createdAt:'2026-12-01T08:00:00Z',updatedAt:'2026-12-01T08:00:00Z',log:[{a:1}]},o||{});if(!x.path)x.path=PATH(x.unit);return x};
@@ -646,6 +646,12 @@ await T('editor writes access-review denied',W.doc('config/access-review').set({
  await T('sales: sales department reads transfers',W.collection('transfers_report').get(),1);
  await T('sales: section below a sales department does not',WS.doc('sales_report/b1').get(),0);
  await T('sales: follow-up office reads SMS055',FO.doc('sms055/b1').get(),1);
+ {const IS=as('is@b.ly');
+  await T('sales: systems unit cannot read sales',IS.doc('sales_report/b1').get(),0);
+  await T('sales: systems unit cannot read transfers',IS.collection('transfers_report').get(),0);
+  await T('sales: systems unit cannot read SMS055',IS.doc('sms055/b1').get(),0);
+  await T('sales: systems unit still records its own work',IS.doc('duty_work/IS1').set({...WK({unit:'gm-fo-is',by:'is@b.ly'}),at:firebase.firestore.FieldValue.serverTimestamp()}),1);
+  await T('sales: performance section still reads sales',IP.doc('sales_report/b1').get(),1);}
  await T('sales: sales department cannot read SMS055',W.doc('sms055/b1').get(),0);
  await T('debts: follow-up office cannot read debts',FO.doc('debts_report/b1').get(),0);
  await T('debts: sales department cannot read debts',W.doc('debts_report/b1').get(),0);

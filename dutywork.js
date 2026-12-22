@@ -189,7 +189,7 @@ const lateItems=units=>{const U=new Set(units);return entries().filter(e=>U.has(
 /* ---------- sales figures for targets ---------- */
 function salesRows(){const cx=window.__cx;if(!cx)return null;const s=cx.ST.sales;if(!s.loaded){if(!s.loading)cx.load('sales').then(()=>D.refresh());return null}if(s.err)return null;try{return cx.data('sales')}catch(e){return null}}
 function regionOf(u){let x=u;while(x){const r=W.cfg.regions[x];if(r&&((r.rgn||[]).length||(r.wn||[]).length))return r;const o=ORG_BY.get(x);x=o&&o.parent&&o.parent!=='gm'&&o.parent!=='board'?o.parent:''}return null}
-const WIDE=u=>u==='gm'||u==='board'||under(u,'ca')||u==='gm-fo'||u==='gm-fo-ip'||u==='gm-fo-is'||under(u,'gm-rep');   // جهات اختصاصها كل الشركة
+const WIDE=u=>u==='gm'||u==='board'||under(u,'ca')||u==='gm-fo'||u==='gm-fo-ip'||under(u,'gm-rep');   // جهات اختصاصها كل الشركة
 function salesFor(u,from,to){const rows=salesRows();if(!rows)return {err:(window.__cx&&window.__cx.ST.sales.err)?'denied':'loading'};
   let R=rows.filter(r=>r.d>=from&&r.d<=to);
   if(!WIDE(u)){const rg=regionOf(u);if(!rg)return {err:'unmapped'};const a=new Set(rg.rgn||[]),b=new Set(rg.wn||[]);R=R.filter(r=>a.has(r.rgn)||b.has(r.wn))}

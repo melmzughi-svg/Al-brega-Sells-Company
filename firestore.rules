@@ -28,7 +28,8 @@ service cloud.firestore {
     function mine(u) { return hasRole() && myUnit() != '' && myUnit() == u; }
     function str(d, k, max) { return d.get(k, '') is string && d.get(k, '').size() <= max; }
     // مكتب المتابعة ووحداته، وإدارتا المبيعات: قراءة تقارير المبيعات والتحويلات والاستلام المستوردة (لا الديون ولا هامش الربح)
-    function followUp() { return hasRole() && (myUnit() == 'gm-fo' || (myUnit() >= 'gm-fo-' && myUnit() < 'gm-fo.')); }
+    // مكتب المتابعة ووحداته، عدا وحدة النظم والمعلومات (لا مهمة موثقة لها على بيانات المبيعات)
+    function followUp() { return hasRole() && myUnit() != 'gm-fo-is' && (myUnit() == 'gm-fo' || (myUnit() >= 'gm-fo-' && myUnit() < 'gm-fo.')); }
     function salesReader() { return followUp() || mine('w') || mine('e'); }
 
     // الصلاحيات: يقرأ كل مستخدم صلاحيته، ويديرها مدير النظام دون أن يتمكن من إزالة نفسه أو تخفيض صلاحيته (حماية من إقفال النظام)
