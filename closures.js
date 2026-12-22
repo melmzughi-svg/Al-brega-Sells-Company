@@ -152,8 +152,10 @@ async function load(id,force){const S1=ST[id],cfg=REPORTS[id];if(S1.loading&&!fo
       batches.forEach(b=>{const ps=(parts[b.id]||[]).sort((x,y)=>x.n-y.n);b.ok=ps.length===b.parts;if(!b.ok)return;ps.forEach(p=>{try{decode(cfg,p.d).forEach(r=>{r.b=b.id;rows.push(r)})}catch(e){b.ok=false}})});
       S1.batches=batches;S1.rows=rows;S1.err=''}
     catch(e){S1.err=e&&e.code==='permission-denied'?'denied':(e&&e.message)||'error';S1.batches=[];S1.rows=[]}
+    S1.sliced=false;if(id==='sales'&&S1.err==='denied')await loadSlice(S1,cfg,FS);
     S1.loaded=true;
     try{const u=await recMyUnit();const m=me();S1.canImport=m.role==='admin'||(!!S.canWrite&&m.role!=='viewer'&&(u===UNIT||u==='gm'))}catch(e){S1.canImport=false}
+    if(id==='sales'&&S1.canImport&&!S1.err)rebuildSlices().catch(e=>console.warn('closures slices',e));
   })();return S1.loading}
 function overlaps(id,P){return ST[id].batches.filter(b=>!(b.to<P.from||b.from>P.to))}
 async function saveImport(id,P,replace){const cfg=REPORTS[id],FS=window.__fs(),m=me();const bid='b'+Date.now().toString(36)+Math.random().toString(36).slice(2,6);
@@ -163,12 +165,46 @@ async function saveImport(id,P,replace){const cfg=REPORTS[id],FS=window.__fs(),m
   await FS.collection(cfg.col).doc(bid).set({kind:'batch',file:String(P.file||'').slice(0,200),sheet:String(P.sheet||'').slice(0,100),from:P.from,to:P.to,rows:P.rows.length,parts:chunks.length,
     value:Math.round(tot*100)/100,returns:0,createdBy:m.email,by:String(m.name||m.email||'').slice(0,120),at:new Date().toISOString()});
   let removed=0;if(replace){for(const o of overlaps(id,P)){await delBatch(id,o,true);removed++}}
+  if(id==='sales'){try{await buildSlices(bid,P.rows,{from:P.from,to:P.to,file:P.file})}catch(e){console.warn('closures slices',e)}}
   try{await FS.collection('log').add({at:firebase.firestore.FieldValue.serverTimestamp(),ts:new Date().toISOString(),user:m.email,name:m.name||'',action:'استيراد '+cfg.label[0],col:cfg.col,id:bid,summary:`${P.file} · ${P.from} – ${P.to} · ${P.rows.length} صف`+(removed?` · استُبدل ${removed} ملف`:'')})}catch(e){}
   return bid}
 async function delBatch(id,b,quiet){const cfg=REPORTS[id],FS=window.__fs();const n=b.parts||0;const ops=[];for(let i=0;i<n;i++)ops.push(FS.collection(cfg.col).doc(b.id+'_p'+i));
   for(let i=0;i<ops.length;i+=400){const bt=FS.batch();ops.slice(i,i+400).forEach(r=>bt.delete(r));await bt.commit()}
   await FS.collection(cfg.col).doc(b.id).delete();
+  if(id==='sales'){try{await dropSlices(b.id)}catch(e){console.warn('closures slices',e)}}
   if(!quiet){const m=me();try{await FS.collection('log').add({at:firebase.firestore.FieldValue.serverTimestamp(),ts:new Date().toISOString(),user:m.email,name:m.name||'',action:'حذف ملف '+cfg.label[0],col:cfg.col,id:b.id,summary:`${b.file||''} · ${b.from} – ${b.to}`})}catch(e){}}}
+
+/* ---------- شرائح المناطق (sales_slice): نسخة من صفوف المبيعات لكل جهة مربوطة بمناطق ولا تقرأ الملف الكامل ----------
+   The full sales file is one undivided set of documents, so the rules cannot show a unit only its own region. For every
+   unit that the administrator mapped to regions / warehouses (config/dutywork.regions) and that is not a reader of the
+   full file, the importer writes a copy of that unit's rows: `sales_slice/<batch>_<unit>` (kind batch) and
+   `<batch>_<unit>_p<n>` (kind part). A unit reads only documents whose `unit` is its own (firestore.rules).
+   Slices are derived data: rebuilt on import, on a change of the mapping, and whenever a writer finds them out of date. */
+const SLICE='sales_slice',FULL=['gm','board','ca','gm-fo','gm-fo-ip','w','e'];
+const sliceSig=r=>JSON.stringify([(r.rgn||[]).slice().sort(),(r.wn||[]).slice().sort()]);
+async function sliceMap(){const d=await window.__fs().collection('config').doc('dutywork').get();const rg=((d.exists&&d.data())||{}).regions||{};const out={};
+  Object.keys(rg).forEach(u=>{const r=rg[u]||{};if(FULL.includes(u)||!/^[a-z0-9-]{1,40}$/.test(u))return;if((r.rgn||[]).length||(r.wn||[]).length)out[u]={rgn:r.rgn||[],wn:r.wn||[]}});return out}
+async function buildSlices(bid,rows,info,map){const FS=window.__fs(),m=me(),cfg=REPORTS.sales;map=map||await sliceMap();let n=0;
+  for(const u of Object.keys(map)){const a=new Set(map[u].rgn),b=new Set(map[u].wn),R=rows.filter(r=>a.has(r.rgn)||b.has(r.wn));
+    const chunks=[];for(let i=0;i<R.length;i+=PART_ROWS)chunks.push(R.slice(i,i+PART_ROWS));
+    for(let i=0;i<chunks.length;i+=4){const bt=FS.batch();chunks.slice(i,i+4).forEach((ch,j)=>bt.set(FS.collection(SLICE).doc(bid+'_'+u+'_p'+(i+j)),{kind:'part',batch:bid,unit:u,n:i+j,d:encode(cfg,ch),createdBy:m.email}));await bt.commit()}
+    await FS.collection(SLICE).doc(bid+'_'+u).set({kind:'batch',batch:bid,unit:u,file:String(info.file||'').slice(0,200),from:info.from,to:info.to,rows:R.length,parts:chunks.length,sig:sliceSig(map[u]),createdBy:m.email,at:new Date().toISOString()});n++}
+  return n}
+async function dropSlices(bid){const FS=window.__fs();const q=bid?await FS.collection(SLICE).where('batch','==',bid).get():await FS.collection(SLICE).get();const refs=[];q.forEach(d=>refs.push(d.ref));
+  for(let i=0;i<refs.length;i+=400){const bt=FS.batch();refs.slice(i,i+400).forEach(r=>bt.delete(r));await bt.commit()}return refs.length}
+/* what the slices should be (unit × batch, with the mapping they were cut by) against what is stored */
+async function slicesStale(){const S1=ST.sales,FS=window.__fs();const map=await sliceMap();const q=await FS.collection(SLICE).where('kind','==','batch').get();const have=new Map();q.forEach(d=>{const x=d.data();if(x.kind==='batch')have.set(d.id,x.sig||'')});
+  const want=new Map();S1.batches.filter(b=>b.ok).forEach(b=>Object.keys(map).forEach(u=>want.set(b.id+'_'+u,sliceSig(map[u]))));
+  if(want.size!==have.size)return true;for(const [k,v] of want)if(have.get(k)!==v)return true;return false}
+let slicing=null;
+async function rebuildSlices(force){const S1=ST.sales;if(!S1.canImport||S1.err||S1.local)return 0;if(slicing)return slicing;
+  slicing=(async()=>{try{if(!force&&!(await slicesStale()))return 0;const map=await sliceMap();await dropSlices();let n=0;
+      for(const b of S1.batches.filter(x=>x.ok))n+=await buildSlices(b.id,S1.rows.filter(r=>r.b===b.id),{from:b.from,to:b.to,file:b.file},map);return n}
+    finally{slicing=null}})();return slicing}
+async function loadSlice(S1,cfg,FS){try{const u=await recMyUnit();if(!u)return;const q=await FS.collection(SLICE).where('unit','==',u).get();const docs=[];q.forEach(d=>docs.push(Object.assign({id:d.id},d.data())));
+    const batches=docs.filter(d=>d.kind==='batch').sort((a,b)=>(a.from||'').localeCompare(b.from||''));if(!batches.length)return;const rows=[];
+    batches.forEach(b=>{const ps=docs.filter(d=>d.kind==='part'&&d.batch===b.batch).sort((x,y)=>x.n-y.n);b.ok=ps.length===b.parts;if(!b.ok)return;ps.forEach(p=>{try{decode(cfg,p.d).forEach(r=>{r.b=b.batch;rows.push(r)})}catch(e){b.ok=false}})});
+    S1.batches=batches;S1.rows=rows;S1.err='';S1.sliced=true}catch(e){}}
 
 /* ---------- analysis ---------- */
 function UI(id){return S.ui['cx_'+id]||(S.ui['cx_'+id]={pre:'all',from:'',to:'',unit:'',prod:'',f:{},q:'',sort:'q',dir:'desc',lim:25})}
@@ -207,7 +243,7 @@ I['cx-receipts']='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" str
 function heroHtml(cfg,sub,v,delta,unit,extra){return `<div class="sm-hero"><div><span class="sm-eyebrow">${esc(tr(DEPT[0],DEPT[1]))}</span>
   <h2>${esc(tr(cfg.title[0],cfg.title[1]))}</h2><p>${sub}</p>${extra||''}</div>${v==null?'':`<div class="sm-hero-v"><b>${v}</b><span>${esc(tr('إجمالي الكمية','Total quantity'))}${unit?' · '+esc(unit):''}</span>${delta||''}</div>`}</div>`}
 function toolbar(id){const cfg=REPORTS[id],s=ST[id];return `<div class="toolbar sm-acts">
-  ${s.canImport||!s.rows.length||s.err?`<button class="btn primary" data-cx="import" data-cx-id="${id}">${I.up}${esc(tr(`استيراد ملف ${cfg.label[0]}`,`Import ${cfg.label[1].toLowerCase()} file`))}</button>`:''}
+  ${s.canImport||!s.rows.length||s.err?`<button class="btn primary" data-cx="import" data-cx-id="${id}">${I.up}${esc(tr(`استيراد ملف ${cfg.label[0]}`,`Import ${cfg.label[1].toLowerCase()} file`))}</button>`:''}${s.sliced?`<span class="pill p-info" data-cx-sliced>${esc(tr('تعرض هذه اللوحة مبيعات المناطق المربوطة بجهتك فقط','This dashboard shows only the sales of the regions mapped to your unit'))}</span>`:''}
   ${data(id).length?`<button class="btn" data-cx="export" data-cx-id="${id}">${I.down}${esc(tr('تصدير التحليل Excel','Export analysis (Excel)'))}</button><button class="btn" data-cx="print" data-cx-id="${id}">${esc(tr('طباعة / PDF','Print / PDF'))}</button>`:''}
   ${s.batches.length?`<button class="btn ghost" data-cx="files" data-cx-id="${id}">${esc(tr('الملفات المستوردة','Imported files'))} <span class="num">${s.batches.length}</span></button>`:''}
   ${s.local?`<button class="btn ghost" data-cx="drop-local" data-cx-id="${id}">${esc(tr('إغلاق العرض المؤقت','Close temporary view'))}</button>`:''}
@@ -395,5 +431,5 @@ recPanel=function(unit){const h=__rp(unit);if(unit!==UNIT)return h;
 const __vod=viewOrgDuties;
 viewOrgDuties=function(el){__vod(el);const sec=el.querySelector('#od-'+UNIT+' .od-acts');if(!sec)return;
   IDS.slice().reverse().forEach(id=>{if(!sec.querySelector(`[data-org-go="${id}"]`))sec.insertAdjacentHTML('afterbegin',`<button type="button" class="btn sm" data-org-go="${id}">${esc(tr(REPORTS[id].label[0],REPORTS[id].label[1]))}</button>`)})};
-window.__cx={ST,REPORTS,data,parseFile:(id,f)=>parseFile(REPORTS[id],f),load:(id,force)=>load(id,force),save:(id,P,replace)=>saveImport(id,P,replace)};
+window.__cx={ST,REPORTS,data,rebuildSlices,slicesStale,parseFile:(id,f)=>parseFile(REPORTS[id],f),load:(id,force)=>load(id,force),save:(id,P,replace)=>saveImport(id,P,replace)};
 })();

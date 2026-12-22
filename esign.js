@@ -19,6 +19,8 @@ const isAdmin=()=>(me()||{}).role==='admin';
 const canWrite=()=>{const m=me();return !!m&&m.role!=='viewer'};
 const myMail=()=>String((me()||{}).email||'').toLowerCase();
 const say=m=>{try{toast(m)}catch(e){}};
+/* إن فُتحت الشاشة من بطاقة مهمة في «مهام الإدارات» يُقيَّد الإجراء على المهمة (dutywork.js) */
+const dwNote=(id,act)=>{try{const d=ES.list.get(id)||{};if(window.__dw&&window.__dw.note)window.__dw.note('esign','esign',id,act+(d.title?': '+d.title:''))}catch(e){}};
 const nowISO=()=>new Date().toISOString();
 const IO=()=>window.ATT&&window.ATT.io;
 const LOGIN_DOMAIN='u.brega-sales.web.app';
@@ -366,10 +368,11 @@ async function saveDoc(send,btn){const F=ES.form,fs=FS(),m=me(),msg=document.get
     if(file)doc.file=file;if(old&&old.stampPos)doc.stampPos=old.stampPos;if(send)doc.sentAt=nowISO();
     doc.log=logAdd({log:base.log},old?'edit':'create','');if(send)doc.log=logAdd(doc,'send',signers.length+' '+tr('موقّع','signer(s)'));
     await fs.collection('esign').doc(id).set(doc);ES.pages.clear();dlg.close();ES.form=null;
+    try{if(window.__dw&&window.__dw.note)window.__dw.note('esign','esign',id,(send?'إرسال مستند للتوقيع':old?'تعديل مسودة مستند':'إنشاء مسودة مستند')+': '+title)}catch(e){}
     say(send?tr('أُرسل المستند للتوقيع','Document sent for signature'):tr('حُفظت المسودة','Draft saved'));setTimeout(()=>openDoc(id),350)}
   catch(e){console.warn('esign save',e);btn.disabled=false;fail((e&&e.code==='permission-denied')?tr('لا تملك صلاحية الحفظ','You are not allowed to save'):(e&&e.message)||tr('تعذّر الحفظ','Could not save'))}}
 async function sendDoc(id){const d=ES.list.get(id);if(!d)return;if(!(d.signers||[]).length){say(tr('أضف موقّعًا واحدًا على الأقل ثم أرسل','Add at least one signer first'));return}
-  try{await FS().collection('esign').doc(id).update({status:'pending',sentAt:nowISO(),updatedAt:nowISO(),log:logAdd(d,'send',d.signers.length+' '+tr('موقّع','signer(s)'))});say(tr('أُرسل المستند للتوقيع','Document sent for signature'))}catch(e){say(tr('تعذّر الإرسال','Could not send'))}}
+  try{await FS().collection('esign').doc(id).update({status:'pending',sentAt:nowISO(),updatedAt:nowISO(),log:logAdd(d,'send',d.signers.length+' '+tr('موقّع','signer(s)'))});dwNote(id,'إرسال مستند للتوقيع');say(tr('أُرسل المستند للتوقيع','Document sent for signature'))}catch(e){say(tr('تعذّر الإرسال','Could not send'))}}
 
 /* ---------- signature & stamp places (draft only) ---------- */
 async function placeDoc(id){const d=ES.list.get(id);if(!d)return;let pages;try{pages=await basePages(d)}catch(e){say(tr('تعذّر فتح المستند','Could not open the document'));return}
@@ -416,16 +419,16 @@ async function doSign(id,btn){const d=ES.list.get(id),m=me(),fs=FS(),msg=documen
   const entry={email:m.email,name:String(m.name||m.email).slice(0,120),title,at:firebase.firestore.FieldValue.serverTimestamp(),ts:nowISO(),hash:cur.hash,img,method:authMethod()};
   try{await fs.collection('esign').doc(id).update({sigs:Object.assign({},cur.sigs||{},{[String(n)]:entry}),signedBy,status:all?'signed':'pending',updatedAt:nowISO(),log:logAdd(cur,'sign','')});
     if(keep)fs.collection('esign_sig').doc(m.email).set({img,name:entry.name,title,updatedAt:nowISO()}).catch(()=>{});
-    dlg.close();say(all?tr('وُقّع المستند واكتملت التوقيعات','Signed; all signatures are complete'):tr('وُقّع المستند','Document signed'))}
+    dwNote(id,'توقيع مستند');dlg.close();say(all?tr('وُقّع المستند واكتملت التوقيعات','Signed; all signatures are complete'):tr('وُقّع المستند','Document signed'))}
   catch(e){console.warn('esign sign',e);fail(e&&e.code==='permission-denied'?tr('رُفض التوقيع: تحقق من أن المستند ما زال بانتظار توقيعك ولم تنته مهلته','Signing was refused: check the document still awaits you and has not expired'):tr('تعذّر التوقيع','Could not sign'))}}
 function rejectDoc(id){const d=ES.list.get(id);if(!d||!awaitsMe(d))return;
   modal(tr('رفض التوقيع','Decline to sign'),`<div class="field"><label for="es-reason">${tr('سبب الرفض','Reason')} <span class="req">*</span></label><textarea id="es-reason" rows="3" maxlength="1000" dir="auto"></textarea></div><p class="es-note">${tr('الرفض يوقف المستند: لا يوقّع عليه أحد بعده، ويراه المرسل وبقية الموقّعين.','Declining stops the document: nobody can sign it afterwards, and the sender and the other signers see it.')}</p><div class="lg-msg" id="es-msg" role="alert"></div>`,
    `<button type="button" class="btn danger" data-es="do-reject" data-id="${esc(id)}">${tr('رفض التوقيع','Decline')}</button><button type="button" class="btn" data-act="close-dlg">${tr('رجوع','Back')}</button>`)}
 async function doReject(id){const d=ES.list.get(id),m=me(),reason=document.getElementById('es-reason').value.trim();if(!reason){document.getElementById('es-msg').textContent=tr('اكتب سبب الرفض','Enter the reason');return}
-  try{await FS().collection('esign').doc(id).update({status:'rejected',reject:{by:m.email,name:String(m.name||m.email).slice(0,120),at:firebase.firestore.FieldValue.serverTimestamp(),ts:nowISO(),reason},updatedAt:nowISO(),log:logAdd(d,'reject',reason)});dlg.close();say(tr('سُجّل الرفض','Decline recorded'))}catch(e){say(tr('تعذّر الحفظ','Could not save'))}}
+  try{await FS().collection('esign').doc(id).update({status:'rejected',reject:{by:m.email,name:String(m.name||m.email).slice(0,120),at:firebase.firestore.FieldValue.serverTimestamp(),ts:nowISO(),reason},updatedAt:nowISO(),log:logAdd(d,'reject',reason)});dwNote(id,'رفض توقيع مستند');dlg.close();say(tr('سُجّل الرفض','Decline recorded'))}catch(e){say(tr('تعذّر الحفظ','Could not save'))}}
 async function stampDoc(id){const d=ES.list.get(id),m=me();if(!d||!canStamp(d))return;if(!ES.stamp||!ES.stamp.img){say(tr('لم يُرفع ختم الشركة بعد. يرفعه مدير النظام من زر «ختم الشركة».','The company stamp has not been uploaded yet. The administrator uploads it from «Company stamp».'));return}
   if(window.__reauth){const ok=await window.__reauth(tr('ختم الشركة إجراء رسمي: أكّد هويتك للمتابعة.','The company stamp is a formal act: confirm your identity to continue.'),true);if(!ok)return}
-  try{await FS().collection('esign').doc(id).update({stamp:{by:m.email,name:String(m.name||m.email).slice(0,120),at:firebase.firestore.FieldValue.serverTimestamp(),ts:nowISO(),hash:d.hash,img:ES.stamp.img},updatedAt:nowISO(),log:logAdd(d,'stamp','')});say(tr('وُضع ختم الشركة على المستند','The company stamp was applied'))}
+  try{await FS().collection('esign').doc(id).update({stamp:{by:m.email,name:String(m.name||m.email).slice(0,120),at:firebase.firestore.FieldValue.serverTimestamp(),ts:nowISO(),hash:d.hash,img:ES.stamp.img},updatedAt:nowISO(),log:logAdd(d,'stamp','')});dwNote(id,'ختم مستند');say(tr('وُضع ختم الشركة على المستند','The company stamp was applied'))}
   catch(e){say(e&&e.code==='permission-denied'?tr('لا تملك صلاحية وضع الختم','You are not allowed to apply the stamp'):tr('تعذّر وضع الختم','Could not apply the stamp'))}}
 async function cancelDoc(id,btn){if(!btn.classList.contains('armed')){btn.classList.add('armed');btn.textContent=tr('اضغط ثانية للتأكيد','Press again to confirm');setTimeout(()=>{if(btn.isConnected){btn.classList.remove('armed');btn.textContent=tr('إلغاء المستند','Cancel document')}},3500);return}
   const d=ES.list.get(id);try{await FS().collection('esign').doc(id).update({status:'cancelled',updatedAt:nowISO(),log:logAdd(d,'cancel','')});say(tr('أُلغي المستند','Document cancelled'))}catch(e){say(tr('تعذّر الإلغاء','Could not cancel'))}}
