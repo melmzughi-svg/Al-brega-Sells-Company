@@ -174,7 +174,7 @@ orgDutiesPanel=function(id){const h=__odp(id),s=srcOf(id);if(!h||!s||s.kind==='d
 const TABS=[['guide','دليل المهام','Duties guide'],['tasks','التكليفات والمتابعة','Assignments'],['kpi','مؤشرات الأداء','Performance'],['access','التخويلات والصلاحيات','Access & permissions']];
 function viewDuties(){
   const u=DT.ui,L=all(),st=stats(L),cov=MAIN.map(coverage),dT=cov.reduce((s,c)=>s+c.tot,0),dH=cov.reduce((s,c)=>s+c.hit,0);
-  const withD=unitTree('gm').filter(id=>dutiesOf(id).length).length,units=unitTree('gm').filter(id=>{const o=ORG_BY.get(id);return o&&['dept','coord','office','section','gm'].includes(o.type)}).length;
+  const withD=unitTree('gm').filter(id=>dutiesOf(id).length).length,units=unitTree('gm').length;
   const myOpen=myU()?L.filter(a=>isOpen(a)&&a.toUnit===myU()).length:st.open;
   const myReview=L.filter(a=>a.status==='review'&&issuerSide(a)).length;
   const hk=(l,v,s,act,c='')=>`<button type="button" class="xd-hk ${c}" ${act}><span class="l">${l}</span><b class="num">${v}</b><span class="s">${s}</span></button>`;

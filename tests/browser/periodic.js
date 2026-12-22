@@ -156,6 +156,43 @@ const model = page => page.evaluate(() => { const m = S.pr.cur.m; return { c: m.
   s = await login('trv@test.ly', d4); p = s.page; await openRep(p, 'gm-fo-tr', 'm');
   ok(await p.locator('.pr-btns button').count() === 0 && await p.locator('#pr-notes').evaluate(e => e.readOnly), 'viewer reads the report and cannot prepare it');
   await s.browser.close();
+  // ---- follow-up board of the six main departments (general manager / board member)
+  const d5 = seed(); d5.roles['bd@test.ly'] = { role: 'viewer', name: 'عضو المجلس', unit: 'board' }; roles['bd@test.ly'] = d5.roles['bd@test.ly'];
+  d5.reports = Object.assign({}, d5.reports, { ['w_d_' + TD]: { unit: 'w', path: ['w'], kind: 'd', period: TD, from: TD, to: TD, status: 'review', by: 'w@test.ly', byName: 'W', createdAt: TD + 'T10:00:00Z', submittedAt: TD + 'T10:00:00Z', updatedAt: TD + 'T10:00:00Z', snap: '', log: [] } });
+  s = await login('bd@test.ly', d5); p = s.page; await openRep(p, 'gm', 'd');
+  await p.click('[data-pr="board"]'); await p.waitForTimeout(300);
+  ok(await p.locator('.pr-bd tbody tr').count() === 6, 'board lists the six main departments');
+  const br = await p.evaluate(td => window.__periodic.boardRows(td).map(r => [r.u, r.cells.map(c => c.st + ':' + c.c).join()]), TD);
+  const bw = br.find(r => r[0] === 'w')[1].split(','), bf = br.find(r => r[0] === 'gm-fo')[1].split(','), be = br.find(r => r[0] === 'e')[1].split(',');
+  ok(bw[0] === 'review:1', 'department w: daily report sent, one work item today (' + bw[0] + ')');
+  ok(bf[0] === 'none:' + (todayWork + 1), 'follow-up office: not sent, counts its own work and its units’ (' + bf[0] + ')');
+  ok(be.every(x => x === 'none:0'), 'department with no work and no report shows so');
+  ok((await p.locator('.pr-ks .pr-k').first().innerText()).replace(/\s+/g, '').includes('1/6'), 'summary: 1 of 6 sent the daily report');
+  if (SHOTS) await p.screenshot({ path: SHOTS + '/board.png', fullPage: true });
+  await p.locator('[data-pr-cell="w|d"]').click(); await p.waitForTimeout(350);
+  ok(await p.evaluate(() => S.pr.ui.view === 'build' && S.pr.cur.m.unit === 'w' && S.pr.cur.m.kind === 'd'), 'a cell opens that department’s report');
+  ok(s.errors.length === 0, 'no console errors (board) ' + s.errors.slice(0, 3).join(' | '));
+  ok(await p.locator('.pr-q').count() === 0, 'a read-only member sees the board without the entry form');
+  await s.browser.close();
+  // the department's assignee records today's work and opens the daily report from the same screen
+  s = await login('w@test.ly', d5); p = s.page; await openRep(p, 'w', 'd');
+  await p.click('[data-pr="board"]'); await p.waitForTimeout(300);
+  ok(await p.locator('.pr-bd tbody tr').count() === 1 && await p.locator('#pr-qu').count() === 0, 'the assignee sees only his own department');
+  await p.click('[data-pr="qsave"]'); await p.waitForTimeout(150);
+  ok((await p.locator('#pr-qerr').innerText()).length > 0, 'an empty item is refused');
+  await p.selectOption('#pr-qd', '3'); await p.selectOption('#pr-qa', 'w-fol'); await p.fill('#pr-qt', 'متابعة توزيع اليوم'); await p.fill('#pr-qn', 'دون معوقات');
+  await p.click('[data-pr="qsave"]'); await p.waitForTimeout(500);
+  const nw = await p.evaluate(() => [...window.__FAKEDB.duty_work.values()].filter(e => e.title === 'متابعة توزيع اليوم'));
+  ok(nw.length === 1 && nw[0].unit === 'w' && nw[0].duty === 3 && nw[0].tool === 'log' && nw[0].about === 'w-fol' && nw[0].path.join() === 'w' && nw[0].by === 'w@test.ly' && nw[0].date === TD, 'the item is saved on the chosen duty of the department');
+  ok((await p.evaluate(td => window.__periodic.boardRows(td)[0].cells[0].c, TD)) === 2, 'the daily count rises to 2');
+  if (SHOTS) await p.screenshot({ path: SHOTS + '/assignee.png', fullPage: true });
+  await p.locator('.pr-q [data-pr-cell="w|d"]').click(); await p.waitForTimeout(350);
+  ok(await p.evaluate(() => S.pr.cur.m.unit === 'w' && S.pr.cur.m.kind === 'd' && S.pr.cur.m.duties[2].c === 1), 'the daily report shows the new item under its duty');
+  ok(s.errors.length === 0, 'no console errors (assignee) ' + s.errors.slice(0, 3).join(' | '));
+  await s.browser.close();
+  s = await login('tr@test.ly', d5); p = s.page; await openRep(p, 'gm-fo-tr', 'd');
+  ok(await p.locator('[data-pr="board"]').count() === 0, 'a unit account does not see the follow-up board');
+  await s.browser.close();
   // ---- English + dark
   s = await login('fo@test.ly', d3, { lang: 'en', theme: 'dark' }); p = s.page; await openRep(p, 'gm-fo-tr', 'm');
   const en = await p.locator('#dt-body').innerText();
