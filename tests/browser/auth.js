@@ -61,6 +61,8 @@ const out = {};
     await page.clock.runFor(31 * 60 * 1000);
     await page.waitForTimeout(1200);
     out.idleSignedOut = await page.evaluate(() => sessionStorage.getItem('fake_signout') === '1');
+    // signing out wipes this device's offline copy of the data and the saved role, so the next person on the same browser cannot read them
+    out.idleWipesDeviceCopy = await page.evaluate(() => sessionStorage.getItem('fake_cleared') === '1');
     out.wErrors = errors.filter(e => !/404/.test(e));
     await browser.close(); }
   // 6) a stale ID token (email confirmed after sign-in) makes the first role read fail: refresh the token, retry, and enter normally
