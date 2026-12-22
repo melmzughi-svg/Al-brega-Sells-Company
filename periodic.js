@@ -10,7 +10,7 @@
 "use strict";
 const D=window.__dt,X=window.__dw;if(!D||!X){console.warn('periodic: dutywork.js missing');return}
 const {DT,HK,TABS,tr,me,isAdmin,canWrite,myU,seesAll,all,dutiesOf,dutyTag,dutyTxt,uTitle,unitTree,errMsg,typeL}=D;
-const {W,period,prevPeriod,nextPeriod,periodLabel,mName,addD,events,entries,dOf,live,plan,toolsOf,tLabel,inScope,canEdit,under,nf}=X;
+const {W,pathOf,period,prevPeriod,nextPeriod,periodLabel,mName,addD,events,entries,dOf,live,plan,toolsOf,tLabel,inScope,canEdit,under,nf}=X;
 const FS=()=>window.__fs&&window.__fs();
 const EN=()=>!!(window.I18N&&I18N.lang==='en');
 const nowISO=()=>new Date().toISOString();
@@ -160,9 +160,9 @@ function actions(c){const {m,r}=c,u=m.unit,st=r?r.status:'none',mine=r&&r.by===(
   if(st==='approved'&&isAdmin())b.push(B('unlock',tr('إلغاء الاعتماد','Revoke approval'),'ghost'));
   if(st==='draft'&&(isAdmin()||mine))b.push(B('delete',tr('حذف المسودة','Delete draft'),'ghost'));
   return b.join('')}
-function viewReports(){const u=PR.ui;if(u.view==='archive')return archive();const c=current();
+function viewReports(){const u=PR.ui;if(u.view==='archive')return archive();if(u.view==='board'&&MAIN.some(inScope))return board();const c=current();
   const head=`<div class="pr-top"><div class="pr-seg" role="tablist">${Object.keys(KIND).map(k=>`<button type="button" role="tab" data-pr-kind="${k}" aria-selected="${u.kind===k}">${esc(tr(...KIND[k]))}</button>`).join('')}</div>
-    <button type="button" class="btn sm" data-pr="archive">${esc(tr('أرشيف التقارير','Reports archive'))} <span class="num">${[...PR.list.values()].length||''}</span></button></div>`;
+    <div class="pr-acts">${MAIN.some(inScope)?`<button type="button" class="btn sm primary" data-pr="board">${esc(seesAll()?tr('متابعة تقارير الإدارات','Departments’ reports follow-up'):tr('عمل اليوم وتقارير إدارتي','Today’s work and my department’s reports'))}</button>`:''}<button type="button" class="btn sm" data-pr="archive">${esc(tr('أرشيف التقارير','Reports archive'))} <span class="num">${[...PR.list.values()].length||''}</span></button></div></div>`;
   if(!c)return head+`<div class="banner info">${esc(tr('حسابك غير مربوط بجهة، فلا تقارير تُعرض. اطلب من مدير النظام ربط حسابك بجهتك.','Your account is not linked to a unit, so no reports are shown. Ask the administrator to link it.'))}</div>`;
   const {m,r,p,frozen}=c,st=r?r.status:'none',units=scopeUnits(),edit=(st==='none'||st==='draft')&&canEdit(m.unit),nx=nextPeriod(p);
   const ta=(id,l,v,ph)=>`<div class="field full"><label for="${id}">${esc(l)}</label><textarea id="${id}" maxlength="6000" ${edit?'':'readonly'} placeholder="${esc(edit?ph:'')}">${esc(v||'')}</textarea></div>`;
@@ -192,6 +192,38 @@ function archive(){const u=PR.ui,q=norm(u.q);let L=[...PR.list.values()].filter(
   ${L.length?`<div class="tablewrap pr-tw"><table><thead><tr>${[tr('الجهة','Unit'),tr('النوع','Type'),tr('الفترة','Period'),tr('الحالة','Status'),tr('المُعِدّ','Prepared by'),tr('المراجع','Reviewed by'),tr('المعتمِد','Approved by'),tr('تاريخ الاعتماد','Approved on')].map(h=>`<th class="nosort">${esc(h)}</th>`).join('')}</tr></thead><tbody>
    ${L.map(r=>`<tr data-pr-open="${esc(r.id)}" tabindex="0"><td><b>${esc(uTitle(r.unit))}</b></td><td>${esc(tr(...KIND[r.kind]))}</td><td>${esc(periodLabel(period(r.kind,r.from)))}</td><td><span class="pill ${RST[r.status][2]}">${r.status==='approved'?'🔒 ':''}${esc(tr(...RST[r.status]))}</span></td><td>${esc(r.byName||r.by||'')}</td><td>${esc(r.reviewedByName||r.reviewedBy||'')}</td><td>${esc(r.approvedByName||r.approvedBy||'')}</td><td class="num">${r.approvedAt?fd(r.approvedAt.slice(0,10)):'—'}</td></tr>`).join('')}</tbody></table></div>`
    :`<div class="panel dt-empty"><b>${esc(tr('لا تقارير محفوظة تطابق البحث','No saved reports match the search'))}</b></div>`}`}
+/* ---------- متابعة تقارير الإدارات الرئيسية: من أرسل تقريره اليومي والأسبوعي والشهري والسنوي ومن لم يرسل ---------- */
+const MAIN=['gm','w','e','ca','gm-fo','gm-rep'];
+const BST={none:['لم يُرسل','Not sent','p-neutral'],draft:['مسودة لم تُرسل','Draft, not sent','p-neutral'],review:['أُرسل، بانتظار المراجعة','Sent, awaiting review','p-warn'],reviewed:['روجِع، بانتظار الاعتماد','Reviewed, awaiting approval','p-info'],approved:['معتمد ومقفل','Approved and locked','p-ok']};
+function boardRows(ref){return MAIN.filter(u=>ORG_BY.get(u)&&inScope(u)).map(u=>({u,cells:Object.keys(KIND).map(k=>{const p=period(k,ref),r=repOf(u,k,p.key),st=r?r.status:'none';
+  return {k,p,st,r,c:events(unitTree(u),p.from,p.to).length,sent:st!=='none'&&st!=='draft'}})}))}
+function quick(rows,ref){const ed=rows.map(r=>r.u).filter(canEdit);if(!ed.length)return '';if(!ed.includes(PR.ui.qu))PR.ui.qu=ed.includes(myU())?myU():ed[0];
+  const u=PR.ui.qu,ds=dutiesOf(u),kids=orgAll(u).filter(o=>!MAIN.includes(o.id)&&!MAIN.some(x=>x!==u&&x!=='gm'&&under(o.id,x)));
+  return `<section class="panel pr-sec pr-q"><h3 class="section-title">${esc(tr('تسجيل ما أنجزته الإدارة','Record what the department did'))} <small class="num">${fd(ref)}</small></h3>
+   <p class="muted" style="margin:0 0 8px">${esc(tr('كل بند يُسجَّل على مهمة موثقة من مهام الإدارة، ومنه تُبنى تقاريرها اليومية والأسبوعية والشهرية والسنوية. لا يُكتب التقرير باليد.','Each item is recorded on one of the department’s documented duties, and its daily, weekly, monthly and annual reports are built from them. Reports are never typed by hand.'))}</p>
+   <div class="dw-form">
+    ${ed.length>1?`<div class="field"><label for="pr-qu">${esc(tr('الإدارة','Department'))}</label><select id="pr-qu">${ed.map(x=>`<option value="${esc(x)}" ${x===u?'selected':''}>${esc(uTitle(x))}</option>`).join('')}</select></div>`:''}
+    <div class="field"><label for="pr-qd">${esc(tr('المهمة','Duty'))}</label><select id="pr-qd">${ds.map((d,i)=>`<option value="${i+1}">${i+1}. ${esc(T2(d.tag,d.tagEn))}: ${esc(String(T2(d.txt,d.txtEn)).slice(0,70))}</option>`).join('')}</select></div>
+    ${kids.length?`<div class="field"><label for="pr-qa">${esc(tr('الجهة التابعة التي أنجزت العمل (اختياري)','Unit below that did the work (optional)'))}</label><select id="pr-qa"><option value="">${esc(tr('الإدارة نفسها','The department itself'))}</option>${kids.map(o=>`<option value="${esc(o.id)}">${'  '.repeat(Math.max(0,orgPath(o.id).length-orgPath(u).length-1))}${esc(o.title)}</option>`).join('')}</select></div>`:''}
+    <div class="field"><label for="pr-qs">${esc(tr('الحالة','Status'))}</label><select id="pr-qs"><option value="done">${esc(tr('منجز','Done'))}</option><option value="progress">${esc(tr('جارٍ','In progress'))}</option></select></div>
+    <div class="field full"><label for="pr-qt">${esc(tr('ما الذي أُنجز','What was done'))}</label><input type="text" id="pr-qt" maxlength="300" placeholder="${esc(tr('مثال: مراجعة طلبات محطات اليوم واستكمال إجراءات البيع','e.g. Reviewed today’s station orders and completed the sale procedures'))}"></div>
+    <div class="field full"><label for="pr-qn">${esc(tr('تفاصيل أو معوقات (اختياري)','Details or obstacles (optional)'))}</label><textarea id="pr-qn" maxlength="4000"></textarea></div></div>
+   <div class="pr-btns"><button type="button" class="btn sm primary" data-pr="qsave">${esc(tr('تسجيل البند','Record the item'))}</button><button type="button" class="btn sm" data-pr-cell="${esc(u)}|d">${esc(tr('فتح التقرير اليومي وإرساله','Open the daily report and send it'))}</button></div><div id="pr-qerr" class="err" role="alert"></div></section>`}
+async function qsave(){const err=document.getElementById('pr-qerr'),u=PR.ui.qu,m=me()||{},t=(val('pr-qt')||'').trim(),n=+val('pr-qd')||0,ab=val('pr-qa')||'',note=(val('pr-qn')||'').trim();
+  if(!u||!canEdit(u)||!FS())return;if(!n){err.textContent=tr('اختر المهمة.','Choose the duty.');return}if(!t){err.textContent=tr('اكتب ما الذي أُنجز.','Write what was done.');return}
+  const now=nowISO(),doc={unit:u,path:pathOf(u),duty:n,tool:'log',title:t.slice(0,300),date:PR.ui.ref,status:val('pr-qs')==='progress'?'progress':'done',by:m.email||'',byName:m.name||'',ts:now,at:firebase.firestore.FieldValue.serverTimestamp(),log:[]};
+  if(note)doc.note=note.slice(0,4000);if(ab&&under(ab,u)&&ab!==u)doc.about=ab;
+  try{await FS().collection('duty_work').doc(uid('w')).set(doc);toast(tr('سُجِّل البند على المهمة ودخل تقارير الإدارة','Recorded on the duty and included in the department’s reports'));render()}catch(e){err.textContent=errMsg(e)}}
+function board(){const ref=PR.ui.ref,rows=boardRows(ref),ks=Object.keys(KIND);
+  const cell=(u,c)=>{const r=c.r,who=r&&c.sent?`${esc(r.byName||r.by||'')} · <span class="num" dir="ltr">${esc((r.submittedAt||r.updatedAt||'').slice(0,16).replace('T',' '))}</span>`:'';
+    return `<td><button type="button" class="pr-cell" data-pr-cell="${esc(u)}|${c.k}" aria-label="${esc(uTitle(u)+' · '+tr(...KT[c.k])+' · '+tr(BST[c.st][0],BST[c.st][1]))}"><span class="pill ${BST[c.st][2]}">${c.st==='approved'?'🔒 ':''}${esc(tr(BST[c.st][0],BST[c.st][1]))}</span>${who?`<small>${who}</small>`:''}<small>${c.c?`<b class="num">${c.c}</b> ${esc(tr('بند عمل مسجّل','work items recorded'))}`:esc(tr('لا يوجد عمل مسجّل','no work recorded'))}</small></button></td>`};
+  return `<div class="pr-top"><button type="button" class="btn sm ghost" data-pr="build">← ${esc(tr('العودة إلى التقرير','Back to the report'))}</button><h3 class="section-title" style="margin:0">${esc(seesAll()?tr('متابعة تقارير الإدارات الرئيسية','Main departments’ reports follow-up'):tr('عمل اليوم وتقارير إدارتي','Today’s work and my department’s reports'))}</h3></div>
+  <div class="pr-bar1"><div class="pr-nav"><label for="pr-ref">${esc(tr('تاريخ المتابعة','Follow-up date'))}</label><input type="date" id="pr-ref" value="${esc(ref)}" max="${TODAY_ISO}"><button type="button" class="btn sm ghost" data-pr="today">${esc(tr('اليوم','Today'))}</button></div></div>
+  ${quick(rows,ref)}
+  <div class="pr-ks">${ks.map(k=>{const n=rows.filter(r=>r.cells.find(c=>c.k===k).sent).length;return `<div class="pr-k ${rows.length&&!n?'crit':''}"><span>${esc(tr(...KT[k]))}</span><b><span class="num">${n}</span><small class="dt-of">/${rows.length}</small></b><small>${esc(tr('إدارة أرسلت تقريرها','departments sent their report'))} · ${esc(periodLabel(period(k,ref)))}</small></div>`}).join('')}</div>
+  <div class="tablewrap pr-tw"><table class="pr-bd"><thead><tr><th class="nosort">${esc(tr('الإدارة','Department'))}</th>${ks.map(k=>`<th class="nosort">${esc(tr(...KT[k]))}</th>`).join('')}</tr></thead><tbody>
+   ${rows.map(r=>`<tr><td><b>${esc(uTitle(r.u))}</b><small class="pr-bsub">${esc(tr('عملها وعمل الجهات التابعة لها','its work and that of the units below it'))}</small></td>${r.cells.map(c=>cell(r.u,c)).join('')}</tr>`).join('')}</tbody></table></div>
+  <p class="pr-roll">${esc(tr('اضغط أي خانة لفتح تقرير الإدارة لتلك الفترة، ومنه يُفتح كل رقم على سجلاته. عدد البنود هو العمل المسجّل فعلًا في الفترة، أُرسل التقرير أم لم يُرسل.','Click any cell to open the department’s report for that period, where every figure opens its records. The item count is the work actually recorded in the period, whether or not the report was sent.'))}</p>`}
 HK.tabs.reports=viewReports;
 if(!TABS.some(t=>t[0]==='reports'))TABS.splice(3,0,['reports','التقارير الدورية','Periodic reports']);
 function openUnit(u,kind,ref,view){Object.assign(PR.ui,{unit:u||PR.ui.unit,view:view||'build'},kind?{kind}:{},ref?{ref}:{});DT.ui.tool=null;if(S.view!=='duties'){DT.ui.tab='reports';go('duties')}else D.setTab('reports');window.scrollTo(0,0)}
@@ -282,11 +314,14 @@ document.addEventListener('click',async e=>{
   const pu=e.target.closest('[data-pr-unit]');if(pu){e.preventDefault();openUnit(pu.dataset.prUnit);return}
   const po=e.target.closest('[data-pr-open]');if(po){e.preventDefault();openId(po.dataset.prOpen);return}
   if(S.view!=='duties'&&!dlg.open)return;
+  const pc=e.target.closest('[data-pr-cell]');if(pc){const [bu,bk]=pc.dataset.prCell.split('|');openUnit(bu,bk,PR.ui.ref,'build');return}
   const kd=e.target.closest('[data-pr-kind]');if(kd){PR.ui.kind=kd.dataset.prKind;render();return}
   const rf=e.target.closest('[data-pr-refs]');if(rf){refsDlg(rf.dataset.prRefs);return}
   const rr=e.target.closest('tr[data-pr-ref]');if(rr){const x=(PR.refs||[])[+rr.dataset.prRef];if(x)openRef(x);return}
   const b=e.target.closest('[data-pr]');if(!b)return;const k=b.dataset.pr,c=PR.cur;
   if(k==='archive'){PR.ui.view='archive';render();return}
+  if(k==='board'){PR.ui.view='board';render();return}
+  if(k==='qsave'){e.preventDefault();b.disabled=true;try{await qsave()}finally{if(b.isConnected)b.disabled=false}return}
   if(k==='build'){PR.ui.view='build';render();return}
   if(k==='prev'&&c){PR.ui.ref=prevPeriod(c.p).from;render();return}
   if(k==='next'&&c){const n=nextPeriod(c.p);if(n.from<=TODAY_ISO){PR.ui.ref=n.from;render()}return}
@@ -296,7 +331,7 @@ document.addEventListener('click',async e=>{
   if(k==='axlsx'){const L=(a,e2)=>tr(a,e2);saveXlsx([[L('أرشيف التقارير','Reports archive'),[...PR.list.values()].filter(r=>inScope(r.unit)).map(r=>({[L('الجهة','Unit')]:uTitle(r.unit),[L('النوع','Type')]:tr(...KIND[r.kind]),[L('الفترة','Period')]:r.period,[L('من','From')]:r.from,[L('إلى','To')]:r.to,[L('الحالة','Status')]:tr(...RST[r.status]),[L('المُعِدّ','Prepared by')]:r.byName||r.by||'',[L('المراجع','Reviewed by')]:r.reviewedByName||r.reviewedBy||'',[L('المعتمِد','Approved by')]:r.approvedByName||r.approvedBy||'',[L('تاريخ الاعتماد','Approved on')]:(r.approvedAt||'').slice(0,10)}))]],'أرشيف-التقارير-'+TODAY_ISO+'.xlsx');return}
   e.preventDefault();b.disabled=true;try{await act(k)}finally{if(b.isConnected)b.disabled=false}
 },true);
-document.addEventListener('change',e=>{const t=e.target;if(t.id==='pr-unit'){PR.ui.unit=t.value;render()}else if(t.id==='pr-ref'&&t.value){PR.ui.ref=t.value>TODAY_ISO?TODAY_ISO:t.value;render()}else if(t.id==='pr-akind'){PR.ui.aKind=t.value;render()}else if(t.id==='pr-aunit'){PR.ui.aUnit=t.value;render()}});
+document.addEventListener('change',e=>{const t=e.target;if(t.id==='pr-qu'){PR.ui.qu=t.value;render()}else if(t.id==='pr-unit'){PR.ui.unit=t.value;render()}else if(t.id==='pr-ref'&&t.value){PR.ui.ref=t.value>TODAY_ISO?TODAY_ISO:t.value;render()}else if(t.id==='pr-akind'){PR.ui.aKind=t.value;render()}else if(t.id==='pr-aunit'){PR.ui.aUnit=t.value;render()}});
 document.addEventListener('input',debounce(e=>{if(e.target.id!=='pr-aq')return;PR.ui.q=e.target.value;const p=e.target.selectionStart;render();const n=document.getElementById('pr-aq');if(n){n.focus();try{n.setSelectionRange(p,p)}catch(x){}}},250));
 document.addEventListener('keydown',e=>{if(e.key!=='Enter')return;const t=e.target.closest&&e.target.closest('tr[data-pr-open],tr[data-pr-ref]');if(t&&e.target===t){e.preventDefault();t.click()}});
 
@@ -316,11 +351,12 @@ document.addEventListener('keydown',e=>{if(e.key!=='Enter')return;const t=e.targ
 .pr-list{margin:0;padding-inline-start:20px;display:grid;gap:4px}.pr-none{text-align:center;padding:28px 18px;border:2px dashed var(--line)}.pr-none b{display:block;font-size:17px;margin-bottom:6px}
 .pr-bars{display:flex;gap:8px;align-items:flex-end;height:130px;margin:8px 0 26px}.pr-bar{flex:1;min-width:0;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;height:100%;position:relative}.pr-bar i{display:block;width:62%;max-width:46px;background:var(--accent);border-radius:4px 4px 0 0;min-height:2px}.pr-bar i.z{background:var(--line)}.pr-bar small{position:absolute;bottom:-20px;font-size:11px;color:var(--muted);white-space:nowrap}.pr-bar span{font-size:11.5px;color:var(--ink)}
 .pr-kv{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:8px}.pr-kv div{border:1px solid var(--line2);border-radius:8px;padding:8px 10px;background:var(--surface2)}.pr-kv span{display:block;color:var(--muted);font-size:12px}.pr-kv b{font-size:18px}.pr-kv small{display:block;color:var(--muted);font-size:11.5px}.pr-op h4{margin:10px 0 6px;font-size:13.5px}.pr-op h4 small{color:var(--muted);font-weight:400}
+.pr-cell{all:unset;cursor:pointer;display:grid;gap:4px;justify-items:start;width:100%;box-sizing:border-box;padding:4px;border-radius:8px}.pr-cell:hover{background:var(--accent-soft)}.pr-cell:focus-visible{outline:2px solid var(--accent)}.pr-cell small,.pr-bsub{display:block;color:var(--muted);font-size:11.5px}.pr-bd td{vertical-align:top}.pr-top .pr-acts{margin:0}
 .pr-two{display:grid;grid-template-columns:1fr 1fr;gap:16px}.pr-notes textarea{min-height:84px}.pr-notes textarea[readonly]{background:var(--surface2)}
 @media (max-width:900px){.pr-hd{grid-template-columns:1fr}.pr-st{align-items:flex-start}.pr-st small{text-align:start}.pr-two{grid-template-columns:1fr}.pr-acts{margin-inline-start:0}}
 @media print{.pr-top,.pr-bar1,.pr-btns{display:none!important}}
 `;document.head.appendChild(st)})();
 
-window.__periodic={PR,build,open:openUnit,waiting,overdue,changed,KIND,RST,rid};
+window.__periodic={PR,build,boardRows,MAIN,open:openUnit,waiting,overdue,changed,KIND,RST,rid};
 start();
 })();
