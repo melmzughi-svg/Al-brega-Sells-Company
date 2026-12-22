@@ -20,7 +20,7 @@ const out = {};
     const views = ['contracts', 'needs', 'dir', 'ana', 'cs', 'org', 'duties'];
     out.buttons = {};
     for (const v of views) { await page.evaluate(v => go(v), v); await page.waitForTimeout(500);
-      out.buttons[v] = await page.evaluate(() => { const g = [...document.querySelectorAll('#view .bi-grp')]; return g.length && g.every(x => x.children.length === 2 && /excel/i.test(x.children[0].textContent) && x.children[1].matches('.bi-btn[data-bi]')); }); }
+      out.buttons[v] = await page.evaluate(() => { const g = [...document.querySelectorAll('#view .bi-grp')]; return g.length && g.every(x => x.children.length === 3 && /excel/i.test(x.children[0].textContent) && x.children[1].matches('.bi-btn[data-bi]') && x.children[2].matches('.fx-btn[data-fx]')); }); }
     out.allViews = Object.values(out.buttons).every(Boolean);
     await page.evaluate(() => go('contracts')); await page.waitForTimeout(500);
     out.noDouble = await page.evaluate(() => { render(); return new Promise(r => requestAnimationFrame(() => requestAnimationFrame(() => r(document.querySelectorAll('#view [data-act="export-contracts"]').length === 1 && document.querySelectorAll('#view .bi-grp').length === 1)))); });

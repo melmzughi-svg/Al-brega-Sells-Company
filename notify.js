@@ -12,7 +12,7 @@ const FS=()=>window.__fs&&window.__fs();
 const say=m=>{try{toast(m)}catch(e){}};
 const DEF={invite:true,assign:true,review:true,due:true,meet:true,contract:true,ticket:true,browser:false};
 const NT={raw:null,prefs:null,seen:{},items:[],open:false,notified:null,sub:null,timer:null};
-const TYPE={invite:['دعوة اجتماع','Meeting invitation','p-fl'],assign:['تكليف جديد','New assignment','p-info'],review:['بانتظار الاعتماد','Awaiting approval','p-warn'],due:['موعد تكليف','Assignment due','p-crit'],meet:['اجتماع','Meeting','p-fl'],contract:['عقد','Contract','p-warn'],ticket:['طلب زبون','Customer request','p-crit']};
+const TYPE={invite:['دعوة اجتماع','Meeting invitation','p-fl'],assign:['تكليف جديد','New assignment','p-info'],review:['بانتظار الاعتماد','Awaiting approval','p-warn'],due:['موعد تكليف','Assignment due','p-crit'],meet:['اجتماع','Meeting','p-fl'],contract:['عقد','Contract','p-warn'],esign:['توقيع إلكتروني','E-signature','p-info'],ticket:['طلب زبون','Customer request','p-crit']};
 const unit=()=>{const m=me();return m?m.unit||'':''};
 const nd=n=>{n=Math.abs(n);if(EN())return n+(n===1?' day':' days');return n===1?'يوم واحد':n===2?'يومان':n<=10?n+' أيام':n+' يومًا'};
 const isTop=()=>{const m=me();return !!m&&(m.role==='admin'||['gm','board'].includes(m.unit))};
@@ -56,6 +56,13 @@ function compute(){const m=me();if(!m)return[];const p=NT.prefs||DEF,u=unit(),to
   ((window.__meetings&&window.__meetings())||[]).forEach(mt=>{if(!p.meet||!mt.date||mt.status==='cancelled'||mt.status==='closed')return;const d=days(today,mt.date);if(d<0||d>7)return;
     const inv=(mt.units||[]).includes(u)||mt.createdBy===m.email||m.role==='admin';if(!inv)return;const r=mt.rsvp&&mt.rsvp[u];
     push({id:'m-'+mt.id+'-'+mt.date,type:'meet',at:mt.date,title:(d===0?tr('اجتماع اليوم','Meeting today'):d===1?tr('اجتماع غدًا','Meeting tomorrow'):tr('اجتماع خلال','Meeting in')+' '+nd(d))+(mt.time?' · '+mt.time:''),body:(mt.title||'')+(r?'':' · '+tr('لم تُحدد حضورك بعد','RSVP pending')),prio:d<=1?2:1,open:()=>openMeet(mt.id)})});
+  /* documents sent to this user for signature, and the outcome of the documents this user sent */
+  ((window.__esign&&window.__esign())||[]).forEach(d=>{const open=()=>window.__esignOpen&&window.__esignOpen(d.id),upd=String(d.updatedAt||'');
+    if(d.status==='pending'&&(!d.expires||d.expires>=today)&&(d.signerEmails||[]).includes(m.email)&&!(d.signedBy||[]).includes(m.email))
+      push({id:'es-'+d.id,type:'esign',at:d.sentAt||d.createdAt||'',title:tr('مستند بانتظار توقيعك','Document awaiting your signature'),body:(d.title||'')+(d.by?' · '+tr('من','from')+' '+d.by:'')+(d.expires?' · '+tr('قبل','by')+' '+fd(d.expires):''),prio:d.expires&&days(today,d.expires)<=2?3:2,open});
+    if(d.createdBy===m.email&&upd&&days(upd.slice(0,10),today)<=14){
+      if(d.status==='signed')push({id:'es-done-'+d.id,type:'esign',at:upd,title:tr('اكتملت توقيعات مستندك','Your document is fully signed'),body:d.title||'',prio:1,open});
+      if(d.status==='rejected')push({id:'es-rej-'+d.id,type:'esign',at:upd,title:tr('رُفض توقيع مستندك','Your document was declined'),body:(d.title||'')+((d.reject&&d.reject.name)?' · '+d.reject.name:''),prio:3,open})}});
   if(p.contract&&typeof D!=='undefined'&&D.get)S.contracts.forEach(c=>{const d=D.get(c.id);if(!d||!d.alert)return;
     push({id:'c-'+c.id+'-'+d.alert,type:'contract',at:d.effEnd||'',title:tr('عقد','Contract')+' · '+d.alert,body:(c.no||'')+' — '+(c.company||''),prio:d.alert==='عاجل'?3:1,open:()=>{go('contracts');setTimeout(()=>openContract(c.id),80)}})});
   if(p.ticket)(S.tickets||[]).forEach(t=>{if(t.status==='مغلق'||!t.dueDate)return;const d=days(today,t.dueDate);if(d>1)return;

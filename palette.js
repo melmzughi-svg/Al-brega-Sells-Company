@@ -25,6 +25,12 @@ function actionItems(){const w=canWrite(),m=me()||{},p=window.__pwa;const A=[];
   add('need','إضافة منشأة إلى كشف الاحتياجات','Add facility to needs sheet',()=>{go('needs');after('[data-act="add-need"]')},'',w);
   add('task','تكليف جديد','New assignment',()=>{go('duties');after('[data-dt-tab="tasks"]');after('[data-dt="new"]',320)},'',w&&VIEWS.some(v=>v.id==='duties'));
   add('meeting','اجتماع جديد','New meeting',()=>{go('meetings');after('[data-mt="new"]',200)},'',w&&VIEWS.some(v=>v.id==='meetings'));
+  add('esign-file','رفع مستند للتوقيع','Upload a document to sign',()=>{go('esign');after('[data-es="new-file"]',200)},'',w&&VIEWS.some(v=>v.id==='esign'));
+  add('esign-sig','توقيعي المحفوظ','My saved signature',()=>{go('esign');after('[data-es="my-sig"]',200)},'',VIEWS.some(v=>v.id==='esign'));
+  const pr=window.__periodic,dw=window.__dw,hasDt=VIEWS.some(v=>v.id==='duties');
+  [['d','التقرير اليومي لجهتي','My unit’s daily report'],['w','التقرير الأسبوعي لجهتي','My unit’s weekly report'],['m','التقرير الشهري لجهتي','My unit’s monthly report'],['y','التقرير السنوي لجهتي','My unit’s annual report']].forEach(([k,ar,en])=>add('rep-'+k,ar,en,()=>pr.open('',k,TODAY_ISO),'',!!pr&&hasDt));
+  add('rep-arch','أرشيف التقارير الدورية','Periodic reports archive',()=>pr.open('','','','archive'),'',!!pr&&hasDt);
+  add('workspace','مساحة عمل جهتي (المطلوب اليوم والمتأخر)','My unit workspace (required today and overdue)',()=>{const u=dw.W.unit||'gm';Object.assign(S.dt.ui,{tab:'guide',unit:u,tool:null});go('duties');after('#dw-board',200)},'',!!dw&&hasDt);
   add('quick','الإضافة السريعة','Quick add',()=>{const b=document.getElementById('quick-add');if(b)b.click()},'',w);
   add('search','البحث الشامل','Global search',()=>{const q=document.getElementById('gq');if(q){q.focus();q.select()}},'/');
   add('theme','تبديل المظهر الفاتح/الداكن','Toggle light/dark theme',()=>{const b=document.getElementById('theme-btn');if(b)b.click()});
@@ -47,9 +53,11 @@ function recordItems(q){if(!q||q.length<2)return[];const out=[];const push=(sec,
   ((window.__assignments&&window.__assignments())||[]).forEach(a=>{if(hit(a.title,a.no,a.assignee))push('tasks',a.title||'',[a.no,a.status].filter(Boolean).join(' · '),()=>{go('duties');after('[data-dt-tab="tasks"]');after('[data-dt-open="'+CSS.escape(a.id)+'"]',260)})});
   ((window.__meetings&&window.__meetings())||[]).forEach(mt=>{if(hit(mt.title,mt.no))push('meetings',mt.title||'',[mt.date,mt.status].filter(Boolean).join(' · '),()=>{go('meetings');after('[data-mt-open="'+CSS.escape(mt.id)+'"]',200)})});
   (S.records||[]).forEach(r=>{if(hit(r.title,r.ref,r.notes))push('records',r.title||'',[r.date,r.ref].filter(Boolean).join(' · '),()=>go('org',{om:'dash',of:r.unit}))});
+  if(window.__dw)window.__dw.entries().forEach(x=>{if(window.__dw.inScope(x.unit)&&hit(x.title,x.note,x.party,x.ref))push('work',x.title||'',[window.__dw.tLabel(x.tool),(ORG_BY.get(x.unit)||{}).title].filter(Boolean).join(' · '),()=>window.__dw.goEntry(x.id))});
+  if(window.__periodic)[...window.__periodic.PR.list.values()].forEach(r=>{const t=(ORG_BY.get(r.unit)||{}).title||r.unit;if(hit(t,r.period,r.byName))push('reports',tr(...window.__periodic.KIND[r.kind])+' — '+t,[r.period,tr(...window.__periodic.RST[r.status])].join(' · '),()=>window.__periodic.open(r.unit,r.kind,r.from))});
   (S.companies||[]).forEach(x=>{if(hit(x.name))push('companies',x.name||'',x.phone||'',()=>{go('cs');setTimeout(()=>{try{openCustomer(x.name)}catch(e){}},80)})});
   return out}
-const SEC={screens:['الشاشات','Screens'],actions:['إجراءات','Actions'],contracts:['عقود','Contracts'],tickets:['طلبات الزبائن','Customer requests'],needs:['كشوفات الاحتياجات','Needs sheets'],tasks:['تكليفات','Assignments'],meetings:['اجتماعات','Meetings'],records:['سجلات الإدارات','Department records'],companies:['جهات','Entities']};
+const SEC={screens:['الشاشات','Screens'],actions:['إجراءات','Actions'],contracts:['عقود','Contracts'],tickets:['طلبات الزبائن','Customer requests'],needs:['كشوفات الاحتياجات','Needs sheets'],tasks:['تكليفات','Assignments'],meetings:['اجتماعات','Meetings'],records:['سجلات الإدارات','Department records'],companies:['جهات','Entities'],work:['العمل المسجّل على المهام','Work recorded on duties'],reports:['التقارير الدورية','Periodic reports']};
 let RECENT=[];try{RECENT=JSON.parse(localStorage.getItem('cm_cp_recent')||'[]')}catch(e){}
 function remember(k){RECENT=[k].concat(RECENT.filter(x=>x!==k)).slice(0,8);try{localStorage.setItem('cm_cp_recent',JSON.stringify(RECENT))}catch(e){}}
 function score(it,q){const t=nz(it.t),s=nz(it.s||'');if(!q)return RECENT.includes(it.k)?3:it.sec==='screens'?2:1;if(t.startsWith(q))return 10;if(t.split(' ').some(w=>w.startsWith(q)))return 7;if(t.includes(q))return 5;if(s.includes(q))return 2;return 0}

@@ -2,10 +2,18 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
     // البريد المؤكد شرط لكل شيء: يمنع من يسجّل بريد زميل قبل صاحبه من الحصول على صلاحيته
-    function signedIn() { return request.auth != null && request.auth.token.email != null && request.auth.token.email_verified == true; }
+    // حسابات اسم المستخدم (بلا بريد) ينشئها مدير النظام بعنوان داخلي <الاسم>@u.brega-sales.web.app لا يستقبل بريدًا فلا يمكن تأكيده.
+    // بدل تأكيد البريد تُربط صلاحيتها بمعرّف الحساب (uid) الذي أنشأه المدير، فمن سجّل الاسم نفسه بنفسه لا يحصل على شيء،
+    // ولا تعمل الصلاحية حتى يغيّر صاحبها كلمة المرور المؤقتة (mustChange)، ولا تكون صلاحية مدير النظام.
+    function loginOf(e) { return e is string && e.matches('^[a-z0-9]{3,30}@u[.]brega-sales[.]web[.]app$'); }
+    function byName() { return loginOf(request.auth.token.email); }
+    function signedIn() { return request.auth != null && request.auth.token.email != null
+      && (request.auth.token.email_verified == true || byName()); }
     function me() { return request.auth.token.email; }
     function rolePath() { return /databases/$(database)/documents/roles/$(me()); }
-    function hasRole() { return signedIn() && exists(rolePath()); }
+    function nameRoleOk() { return !byName() || (get(rolePath()).data.get('uid', '') == request.auth.uid
+      && get(rolePath()).data.get('mustChange', false) != true && get(rolePath()).data.role != 'admin'); }
+    function hasRole() { return signedIn() && exists(rolePath()) && nameRoleOk(); }
     function role() { return get(rolePath()).data.role; }
     // التحقق بخطوتين دون خطة مدفوعة: إن فعّل مدير النظام config/security.adminGoogle فلا تعمل صلاحية المدير
     // إلا لمن دخل في هذه الجلسة بحساب Google (الذي يحمل التحقق بخطوتين من Google). الدخول بكلمة المرور يبقى للأدوار الأخرى.
@@ -19,17 +27,45 @@ service cloud.firestore {
     function top() { return isAdmin() || (hasRole() && myUnit() in ['gm', 'board']); }
     function mine(u) { return hasRole() && myUnit() != '' && myUnit() == u; }
     function str(d, k, max) { return d.get(k, '') is string && d.get(k, '').size() <= max; }
+    // مكتب المتابعة ووحداته، وإدارتا المبيعات: قراءة تقارير المبيعات والتحويلات والاستلام المستوردة (لا الديون ولا هامش الربح)
+    // مكتب المتابعة ووحداته، عدا وحدة النظم والمعلومات (لا مهمة موثقة لها على بيانات المبيعات)
+    function followUp() { return hasRole() && myUnit() != 'gm-fo-is' && (myUnit() == 'gm-fo' || (myUnit() >= 'gm-fo-' && myUnit() < 'gm-fo.')); }
+    function salesReader() { return followUp() || mine('w') || mine('e'); }
 
     // الصلاحيات: يقرأ كل مستخدم صلاحيته، ويديرها مدير النظام دون أن يتمكن من إزالة نفسه أو تخفيض صلاحيته (حماية من إقفال النظام)
     match /roles/{email} {
       function validRole() { return request.resource.data.role in ['admin', 'editor', 'viewer']
-        && request.resource.data.keys().hasOnly(['role', 'name', 'unit'])
-        && str(request.resource.data, 'name', 120) && str(request.resource.data, 'unit', 40); }
+        && request.resource.data.keys().hasOnly(['role', 'name', 'unit', 'uid', 'mustChange'])
+        && str(request.resource.data, 'name', 120) && str(request.resource.data, 'unit', 40)
+        && request.resource.data.get('mustChange', false) is bool
+        && (loginOf(email)
+          ? request.resource.data.role != 'admin' && request.resource.data.get('uid', '') is string
+            && request.resource.data.get('uid', '').size() > 0 && request.resource.data.get('uid', '').size() <= 128
+          : !('uid' in request.resource.data) && !('mustChange' in request.resource.data)); }
       function notSelf() { return email != me(); }
+      // صاحب حساب اسم المستخدم يُسقط علامة «تغيير كلمة المرور المؤقتة» عن وثيقته فقط، ولا يغيّر غيرها
+      function passwordChanged() { return signedIn() && byName() && email == me() && resource.data.get('uid', '') == request.auth.uid
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['mustChange']) && request.resource.data.mustChange == false; }
       allow read: if signedIn() && (email == me() || isAdmin());
       allow create: if isAdmin() && validRole();
-      allow update: if isAdmin() && validRole() && (notSelf() || request.resource.data.role == 'admin');
+      allow update: if (isAdmin() && validRole() && (notSelf() || request.resource.data.role == 'admin')
+          && (!loginOf(email) || request.resource.data.uid == resource.data.get('uid', '')))
+        || passwordChanged();
       allow delete: if isAdmin() && notSelf();
+    }
+    // التخويلات الجاهزة: عشرون خانة (slot-01 … slot-20) يجهّز فيها مدير النظام الاسم والصلاحية والإدارة قبل وصول البريد.
+    // الخانة لا تمنح شيئًا: الصلاحية الفعلية هي وثيقة roles/{email} وحدها. يقرؤها ويكتبها مدير النظام فقط.
+    match /role_slots/{slot} {
+      function validSlot() { return request.resource.data.keys().hasOnly(['n', 'name', 'email', 'role', 'unit', 'by', 'updatedAt'])
+        && request.resource.data.n is int && request.resource.data.n >= 1 && request.resource.data.n <= 20
+        && ((request.resource.data.n < 10 && slot == 'slot-0' + string(request.resource.data.n))
+          || (request.resource.data.n >= 10 && slot == 'slot-' + string(request.resource.data.n)))
+        && request.resource.data.role in ['admin', 'editor', 'viewer']
+        && str(request.resource.data, 'name', 120) && str(request.resource.data, 'email', 200) && str(request.resource.data, 'unit', 40)
+        && request.resource.data.by == me() && str(request.resource.data, 'updatedAt', 40); }
+      allow read: if isAdmin();
+      allow create, update: if isAdmin() && validSlot();
+      allow delete: if isAdmin();
     }
     // سجل النشاط: يُضاف إليه فقط، باسم الكاتب نفسه، ولا يُعدَّل ولا يُحذف
     match /log/{id} {
@@ -64,6 +100,82 @@ service cloud.firestore {
         || (canWrite() && invited() && changed().hasOnly(['decisions', 'updatedAt'])));
       allow delete: if isAdmin() || owner();
     }
+    // التوقيع والختم الإلكتروني (esign.js)
+    // المخوّلون بوضع ختم الشركة: مدير النظام ومن يسمّيهم في esign_cfg/stamp.keepers
+    function stampCfg() { return /databases/$(database)/documents/esign_cfg/stamp; }
+    // صورة التوقيع أو الختم: PNG مضمّنة بحجم محدود (حتى يبقى المستند بكل توقيعاته تحت حد الوثيقة 1 ميغابايت)
+    function pngUrl(v, max) { return v is string && v.size() <= max && v.matches('^data:image/png;base64,[A-Za-z0-9+/=]+$'); }
+    function stampKeeper() { return isAdmin() || (hasRole() && exists(stampCfg()) && me() in get(stampCfg()).data.get('keepers', [])); }
+    // المستند المرسل للتوقيع: يراه مرسله وموقّعوه ومدير النظام، والمخوّلون بالختم بعد اكتمال التوقيعات.
+    // يُعدَّل وهو «مسودة» فقط. بعد الإرسال لا تقبل القواعد إلا: توقيعًا واحدًا جديدًا باسم صاحبه وبوقت الخادم وببصمة المستند،
+    // أو رفضًا من موقّع، أو ختم الشركة بعد اكتمال التوقيعات، أو إلغاءً من المرسل أو المدير. المحتوى والموقّعون والبصمة لا تتغير.
+    match /esign/{id} {
+      function d() { return request.resource.data; }
+      function owner() { return hasRole() && resource.data.createdBy == me(); }
+      function signer() { return hasRole() && me() in resource.data.signerEmails; }
+      function changed() { return d().diff(resource.data).affectedKeys(); }
+      function logAppended() { return d().log is list && d().log.size() == resource.data.log.size() + 1 && d().log.size() <= 200
+        && d().log[0:resource.data.log.size()] == resource.data.log; }
+      function validDoc() { return str(d(), 'title', 300) && d().title.size() > 0 && str(d(), 'cat', 60) && str(d(), 'body', 20000)
+        && str(d(), 'hash', 64) && str(d(), 'no', 40) && str(d(), 'code', 20) && str(d(), 'by', 120)
+        && (d().get('expires', '') == '' || d().expires.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$'))
+        && d().kind in ['file', 'text']
+        && d().signerEmails is list && d().signerEmails.size() <= 12 && d().signerEmails.toSet().size() == d().signerEmails.size()
+        && d().signers is list && d().signers.size() == d().signerEmails.size()
+        && d().log is list && d().log.size() <= 200; }
+      function fresh() { return d().signedBy == [] && d().sigs == {} && !('stamp' in d()) && !('reject' in d()); }
+      function sendable() { return d().status == 'draft'
+        || (d().status == 'pending' && d().signerEmails.size() > 0 && d().hash.size() == 64); }
+      function notExpired() { return resource.data.get('expires', '') == ''
+        || request.time < timestamp.date(int(resource.data.expires[0:4]), int(resource.data.expires[5:7]), int(resource.data.expires[8:10])) + duration.value(1, 'd'); }
+      function awaitsMe() { return signer() && resource.data.status == 'pending' && !(me() in resource.data.signedBy); }
+      function slot() { return string(resource.data.signedBy.size()); }
+      allow read: if isAdmin() || owner() || signer() || (stampKeeper() && resource.data.status == 'signed');
+      allow create: if canWrite() && d().createdBy == me() && validDoc() && fresh() && sendable();
+      // المسودة: يعدّلها مرسلها ويرسلها
+      allow update: if canWrite() && owner() && resource.data.status == 'draft'
+        && d().createdBy == resource.data.createdBy && validDoc() && fresh() && sendable();
+      // التوقيع: أي دور، بشرط أن يكون الموقّع مسمّى في المستند ولم يوقّع من قبل ولم تنته المهلة
+      allow update: if awaitsMe() && notExpired()
+        && changed().hasOnly(['sigs', 'signedBy', 'status', 'log', 'updatedAt']) && logAppended()
+        && d().signedBy == resource.data.signedBy.concat([me()])
+        && d().sigs.diff(resource.data.sigs).affectedKeys().hasOnly([slot()])
+        && d().sigs[slot()].email == me() && d().sigs[slot()].at == request.time
+        && d().sigs[slot()].hash == resource.data.hash
+        && pngUrl(d().sigs[slot()].img, 50000)
+        && str(d().sigs[slot()], 'name', 120) && str(d().sigs[slot()], 'title', 120)
+        && d().status == (d().signedBy.hasAll(resource.data.signerEmails) ? 'signed' : 'pending');
+      // الرفض: يوقف المستند
+      allow update: if awaitsMe()
+        && changed().hasOnly(['status', 'reject', 'log', 'updatedAt']) && logAppended()
+        && d().status == 'rejected' && d().reject.by == me() && d().reject.at == request.time && str(d().reject, 'reason', 1000);
+      // ختم الشركة: بعد اكتمال التوقيعات، مرة واحدة، باسم واضعه وبوقت الخادم
+      allow update: if stampKeeper() && resource.data.status == 'signed' && !('stamp' in resource.data)
+        && changed().hasOnly(['stamp', 'log', 'updatedAt']) && logAppended()
+        && d().stamp.by == me() && d().stamp.at == request.time && d().stamp.hash == resource.data.hash
+        && pngUrl(d().stamp.img, 210000);
+      // الإلغاء: المرسل أو مدير النظام، ما دام بانتظار التوقيع
+      allow update: if ((canWrite() && owner()) || isAdmin()) && resource.data.status == 'pending'
+        && changed().hasOnly(['status', 'log', 'updatedAt']) && logAppended() && d().status == 'cancelled';
+      allow delete: if isAdmin() || (canWrite() && owner() && resource.data.status == 'draft');
+    }
+    // التوقيع المحفوظ لكل مستخدم: لا يقرؤه ولا يكتبه إلا صاحبه
+    match /esign_sig/{email} {
+      allow read, delete: if hasRole() && email == me();
+      allow create, update: if hasRole() && email == me()
+        && request.resource.data.keys().hasOnly(['img', 'name', 'title', 'updatedAt'])
+        && pngUrl(request.resource.data.img, 50000)
+        && str(request.resource.data, 'name', 120) && str(request.resource.data, 'title', 120) && str(request.resource.data, 'updatedAt', 40);
+    }
+    // ختم الشركة وقائمة المخوّلين بوضعه: يكتبه مدير النظام، ويقرؤه المخوّلون فقط
+    match /esign_cfg/{doc} {
+      allow read: if doc == 'stamp' && stampKeeper();
+      allow write: if doc == 'stamp' && isAdmin() && request.resource != null
+        && request.resource.data.keys().hasOnly(['img', 'keepers', 'by', 'at'])
+        && pngUrl(request.resource.data.img, 210000)
+        && request.resource.data.keepers is list && request.resource.data.keepers.size() <= 20
+        && request.resource.data.by == me() && str(request.resource.data, 'at', 40);
+    }
     // سجلات الإدارات: تراها الإدارة نفسها والإدارة العامة والمجلس ومدير النظام، ويكتب فيها مدير النظام أو محرر من الإدارة نفسها أو من الإدارة العامة
     match /records/{id} {
       function unitOk(u) { return isAdmin() || (canWrite() && (myUnit() == u || myUnit() == 'gm')); }
@@ -91,6 +203,8 @@ service cloud.firestore {
     //   {k:'all'}            سجلات يقرؤها كل من له دور (العقود، الكشوفات، المراسلات، الطلبات...)
     //   {k:'units', u:[...]} سجلات الإدارات والتكليفات: الإدارات المذكورة ومدير النظام فقط
     //   {k:'meeting', id}    الاجتماعات المغلقة: من يرى الاجتماع نفسه الآن (المنشئ والمدعوون ومدير النظام)
+    //   {k:'esign', id}      مستند مرسل للتوقيع: مرسله وموقّعوه ومدير النظام، والمخوّلون بالختم بعد اكتمال التوقيعات.
+    //                        بعد الإرسال لا يُحذف الملف ولا تُغيَّر صلاحيته إلا بيد مدير النظام (حتى لا يُستبدل ما وُقّع عليه)
     // رافع الملف يراه دائمًا. الملفات القديمة بلا scope تبقى كما كانت حتى يختمها مدير النظام (تحدث تلقائيًا عند دخوله).
     match /files/{id} {
       function isChunk() { return id.matches('^[^_]+_[0-9]+$'); }
@@ -98,15 +212,22 @@ service cloud.firestore {
       function meetingOk(mid) { return isAdmin()
         || get(/databases/$(database)/documents/meetings/$(mid)).data.get('createdBy', '') == me()
         || (myUnit() != '' && myUnit() in get(/databases/$(database)/documents/meetings/$(mid)).data.get('units', [])); }
+      function esignDoc(eid) { return /databases/$(database)/documents/esign/$(eid); }
+      function esignOk(eid) { return isAdmin() || get(esignDoc(eid)).data.get('createdBy', '') == me()
+        || me() in get(esignDoc(eid)).data.get('signerEmails', [])
+        || (stampKeeper() && get(esignDoc(eid)).data.get('status', '') == 'signed'); }
+      function esignLocked(m) { return 'scope' in m && m.scope.k == 'esign' && exists(esignDoc(m.scope.id))
+        && get(esignDoc(m.scope.id)).data.get('status', '') != 'draft'; }
       function canSee(m) { return hasRole() && (m.get('byEmail', '') == me()
         || !('scope' in m)
         || m.scope.k == 'all'
         || (m.scope.k == 'units' && (isAdmin() || (myUnit() != '' && myUnit() in m.scope.u)))
-        || (m.scope.k == 'meeting' && meetingOk(m.scope.id))); }
+        || (m.scope.k == 'meeting' && meetingOk(m.scope.id))
+        || (m.scope.k == 'esign' && esignOk(m.scope.id))); }
       function validScope(d) { return 'scope' in d && d.scope is map && d.scope.keys().hasOnly(['k', 'u', 'id'])
         && ((d.scope.k == 'all')
           || (d.scope.k == 'units' && d.scope.u is list && d.scope.u.size() <= 60)
-          || (d.scope.k == 'meeting' && d.scope.id is string && d.scope.id.size() > 0 && d.scope.id.size() <= 100)); }
+          || (d.scope.k in ['meeting', 'esign'] && d.scope.id is string && d.scope.id.size() > 0 && d.scope.id.size() <= 100)); }
       function parentOwner() { return metaOf().get('byEmail', '') == me(); }
       allow get: if isChunk() ? canSee(metaOf()) : canSee(resource.data);
       allow list: if isAdmin();
@@ -115,9 +236,9 @@ service cloud.firestore {
         ? (parentOwner() && request.resource.data.keys().hasOnly(['d']) && request.resource.data.d is string && request.resource.data.d.size() <= 800000)
         : (request.resource.data.get('byEmail', '') == me() && validScope(request.resource.data)));
       // ختم الصلاحية فقط: مدير النظام (ترحيل الملفات القديمة) أو الرافع
-      allow update: if !isChunk() && (isAdmin() || (canWrite() && resource.data.get('byEmail', '') == me()))
+      allow update: if !isChunk() && (isAdmin() || (canWrite() && resource.data.get('byEmail', '') == me() && !esignLocked(resource.data)))
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['scope']) && validScope(request.resource.data);
-      allow delete: if isAdmin() || (canWrite() && (isChunk() ? parentOwner() : resource.data.get('byEmail', '') == me()));
+      allow delete: if isAdmin() || (canWrite() && (isChunk() ? (parentOwner() && !esignLocked(metaOf())) : (resource.data.get('byEmail', '') == me() && !esignLocked(resource.data))));
     }
     // مخرجات منظومة SMS055 (إدارة الشؤون التجارية والتحصيلات): ملف مستورد (batch) وأجزاء صفوفه (part) بصيغة JSON مضغوطة.
     // تقرؤها الإدارة نفسها والإدارة العامة والمجلس ومدير النظام، ويستوردها ويحذفها مدير النظام أو محرر من الإدارة أو من الإدارة العامة. لا تُعدَّل بعد الحفظ.
@@ -133,7 +254,7 @@ service cloud.firestore {
         && request.resource.data.keys().hasOnly(['kind', 'batch', 'n', 'd', 'createdBy'])
         && request.resource.data.createdBy == me() && request.resource.data.n is int
         && request.resource.data.d is string && request.resource.data.d.size() <= 900000 && id == request.resource.data.batch + '_p' + string(request.resource.data.n); }
-      allow read: if top() || mine('ca');
+      allow read: if top() || mine('ca') || followUp();
       allow create: if smsWriter() && (validBatch() || validPart());
       allow delete: if smsWriter();
     }
@@ -152,7 +273,8 @@ service cloud.firestore {
         && request.resource.data.keys().hasOnly(['kind', 'batch', 'n', 'd', 'createdBy'])
         && request.resource.data.createdBy == me() && request.resource.data.n is int
         && request.resource.data.d is string && request.resource.data.d.size() <= 900000 && id == request.resource.data.batch + '_p' + string(request.resource.data.n); }
-      allow read: if isClosures() && (top() || mine('ca'));
+      allow read: if isClosures() && (top() || mine('ca')
+        || (col in ['sales_report', 'transfers_report', 'receipts_report'] && salesReader()));
       allow create: if isClosures() && clxWriter() && (validClxBatch() || validClxPart());
       allow delete: if isClosures() && clxWriter();
     }
@@ -192,6 +314,38 @@ service cloud.firestore {
       allow create, update: if marginWriter() && (validMargin() || validEcon());
       allow delete: if isAdmin();
     }
+    // تحليل احتياج الوقود للجهات المستهلكة (وحدة تحليل البيانات والكميات — قسم المتابعة والتقارير):
+    // وثيقة settings (الحدود والمعدلات والأسعار)، ووثيقة e_* لكل جهة ممسوحة ميدانيًا (بنود نشاطها وطلبها)، وميزان توريد شهري supply_YYYY-MM_<منتج>.
+    // يقرؤها كل من له دور، ويكتبها مدير النظام أو محرر من الإدارة العامة أو قسم المتابعة والتقارير أو وحدة التحليل باسمه.
+    match /fuel_needs/{id} {
+      function fuelWriter() { return isAdmin() || (canWrite() && myUnit() in ['gm', 'gm-rep', 'gm-rep-a']); }
+      function fuelMeta() { return request.resource.data.updatedBy == me() && str(request.resource.data, 'by', 120) && str(request.resource.data, 'at', 40); }
+      function validFuelEntity() { return id.matches('e_[A-Za-z0-9]{1,24}') && request.resource.data.kind == 'entity'
+        && request.resource.data.keys().hasOnly(['kind', 'name', 'sector', 'region', 'product', 'period', 'request', 'docs', 'cons', 'lines', 'notes', 'status', 'ref', 'contact', 'createdBy', 'updatedBy', 'by', 'at'])
+        && str(request.resource.data, 'name', 200) && request.resource.data.name.size() > 0
+        && str(request.resource.data, 'sector', 20) && str(request.resource.data, 'region', 120) && str(request.resource.data, 'product', 20)
+        && request.resource.data.period is string && request.resource.data.period.matches('[0-9]{4}-[0-9]{2}')
+        && request.resource.data.docs is bool && request.resource.data.lines is list && request.resource.data.lines.size() <= 200
+        && str(request.resource.data, 'notes', 2000) && str(request.resource.data, 'status', 20) && str(request.resource.data, 'ref', 120) && str(request.resource.data, 'contact', 200)
+        && (!('request' in request.resource.data) || request.resource.data.request is number)
+        && (!('cons' in request.resource.data) || request.resource.data.cons is number)
+        && str(request.resource.data, 'createdBy', 200); }
+      function validFuelSettings() { return id == 'settings' && request.resource.data.kind == 'settings'
+        && request.resource.data.keys().hasOnly(['kind', 'margin', 'matchPct', 'auditPct', 'lossPct', 'varPct', 'daysCover', 'fleetCap', 'rates', 'price', 'updatedBy', 'by', 'at'])
+        && request.resource.data.margin is number && request.resource.data.margin >= 0 && request.resource.data.margin <= 100
+        && request.resource.data.matchPct is number && request.resource.data.auditPct is number && request.resource.data.lossPct is number
+        && request.resource.data.varPct is number && request.resource.data.daysCover is number && request.resource.data.fleetCap is number
+        && request.resource.data.rates is map && request.resource.data.rates.size() <= 60 && request.resource.data.price is map && request.resource.data.price.size() <= 12; }
+      function validFuelSupply() { return id.matches('supply_[0-9]{4}-[0-9]{2}_[a-z]{2,12}') && request.resource.data.kind == 'supply'
+        && request.resource.data.keys().hasOnly(['kind', 'm', 'product', 'refinery', 'imports', 'exports', 'bunkers', 'stock0', 'stock1', 'price', 'note', 'updatedBy', 'by', 'at'])
+        && request.resource.data.m is string && id == 'supply_' + request.resource.data.m + '_' + request.resource.data.product
+        && request.resource.data.refinery is number && request.resource.data.imports is number && request.resource.data.exports is number
+        && request.resource.data.bunkers is number && request.resource.data.stock0 is number && request.resource.data.stock1 is number
+        && request.resource.data.price is number && str(request.resource.data, 'note', 500); }
+      allow read: if hasRole();
+      allow create, update: if fuelWriter() && fuelMeta() && (validFuelEntity() || validFuelSettings() || validFuelSupply());
+      allow delete: if fuelWriter();
+    }
     // مهام الإدارات المضافة من داخل المنظومة: يقرؤها الجميع ويكتبها مدير النظام فقط
     match /duties/{unit} {
       allow read: if hasRole();
@@ -211,8 +365,10 @@ service cloud.firestore {
         && request.resource.data.log is list && request.resource.data.log.size() <= 300
         && (!('attachments' in request.resource.data) || request.resource.data.attachments.size() <= 30); }
       function issuer() { return canWrite() && (isAdmin() || myUnit() == 'gm' || mine(resource.data.fromUnit)); }
-      function doer() { return canWrite() && mine(resource.data.toUnit); }
-      allow read: if top() || mine(resource.data.fromUnit) || mine(resource.data.toUnit);
+      function doer() { return canWrite() && (mine(resource.data.toUnit) || mine(resource.data.get('subUnit', ''))); }
+      // الوحدة التابعة ترى ما كُلِّفت به وتنفّذه، ومكتب المتابعة يقرأ تكليفات الإدارة العامة ليتابعها (قراءة فقط)
+      allow read: if top() || mine(resource.data.fromUnit) || mine(resource.data.toUnit)
+        || mine(resource.data.get('subUnit', '')) || (mine('gm-fo') && resource.data.fromUnit == 'gm');
       allow create: if canWrite()
         && request.resource.data.createdBy == me()
         && request.resource.data.status == 'new'
@@ -232,6 +388,91 @@ service cloud.firestore {
           && request.resource.data.status in ['progress', 'review', 'hold']
           && logAppended()));
       allow delete: if isAdmin() || (canWrite() && resource.data.createdBy == me() && resource.data.status == 'new');
+    }
+    // سجل العمل على المهام (مساحات عمل الجهات): كل بند يحمل الجهة ومسارها في الهيكل ورقم المهمة والأداة والمنفّذ ووقت الخادم.
+    // محرر الجهة يرى ويعدّل جهته وما تحتها فقط، والمشاهد يقرأ النطاق نفسه، والإدارة العامة ومدير النظام يرون الكل.
+    // path: الجهة وما فوقها حتى الإدارة (مثال ['gm-fo','gm-fo-tr'])، تُبنى عليه استعلامات القوائم (array-contains)،
+    // وتتحقق القواعد أن كل عنصر فيه هو الجهة نفسها أو جهة فوقها فعلًا، فلا يُدَسّ بند في نطاق جهة أخرى.
+    // (الدوال هنا تقرأ وثيقة الصلاحية مرة واحدة لتبقى القاعدة ضمن حد التقييم في Firestore.)
+    match /duty_work/{id} {
+      function d() { return request.resource.data; }
+      function anc(p, u, i) { return p.size() <= i || (p[i] is string && p[i].size() > 0 && (u == p[i] || (u >= p[i] + '-' && u < p[i] + '.'))); }
+      function pathOk(p, u) { return p is list && p.size() >= 1 && p.size() <= 6 && p[p.size() - 1] == u
+        && anc(p, u, 0) && anc(p, u, 1) && anc(p, u, 2) && anc(p, u, 3) && anc(p, u, 4); }
+      function short(k) { return d().get(k, '').size() <= 300; }
+      function validW() { return d().keys().hasOnly(['unit', 'path', 'duty', 'tool', 'k', 'title', 'date', 'status', 'note', 'cat', 'urgent', 'about',
+          'owner', 'due', 'ref', 'period', 'pfrom', 'src', 'product', 'uom', 'target', 'actual', 'reason', 'party', 'freq', 'dueDay', 'item',
+          'sender', 'dir', 'oversight', 'repliedAt', 'qty', 'value', 'link', 'srcInfo', 'by', 'byName', 'ts', 'at', 'updatedAt', 'updatedBy',
+          'closedAt', 'log'])
+        && d().unit is string && d().unit.size() > 0 && d().unit.size() <= 40 && pathOk(d().path, d().unit)
+        && d().duty is int && d().duty >= 0 && d().duty <= 200
+        && d().tool in ['log', 'iss', 'tgt', 'dat', 'io', 'bud', 'ctr', 'needs', 'cs', 'dir', 'esign', 'fuel', 'debt', 'sms', 'sales', 'trf']
+        && d().title is string && d().title.size() > 0 && d().title.size() <= 300
+        && d().get('note', '').size() <= 4000 && d().get('reason', '').size() <= 4000
+        && short('cat') && short('owner') && short('ref') && short('period') && short('party') && short('product') && short('uom')
+        && short('sender') && short('srcInfo') && short('about') && short('byName') && short('status') && short('date') && short('due')
+        && d().get('target', 0) is number && d().get('actual', 0) is number && d().get('qty', 0) is number
+        && d().get('value', 0) is number && d().get('dueDay', 0) is number
+        && d().get('link', {}).size() <= 2 && d().get('log', []).size() <= 200; }
+      // من يكتب في الجهة u: مدير النظام، أو محرر الإدارة العامة، أو محرر الجهة نفسها أو جهة فوقها
+      function writes(u) { return hasRole() && ((role() == 'editor' && (myUnit() == 'gm' || (myUnit() != '' && (u == myUnit() || (u >= myUnit() + '-' && u < myUnit() + '.')))))
+        || (role() == 'admin' && strongAdmin())); }
+      allow read: if hasRole() && (myUnit() in ['gm', 'board'] || (myUnit() != '' && myUnit() in resource.data.path) || (role() == 'admin' && strongAdmin()));
+      allow create: if writes(d().unit) && d().by == me() && d().at == request.time && validW();
+      allow update: if writes(resource.data.unit) && validW()
+        && d().unit == resource.data.unit && d().path == resource.data.path && d().duty == resource.data.duty && d().tool == resource.data.tool
+        && d().by == resource.data.by && d().at == resource.data.at && d().get('k', '') == resource.data.get('k', '');
+      allow delete: if hasRole() && ((role() == 'admin' && strongAdmin()) || (writes(resource.data.unit) && resource.data.by == me()));
+    }
+    // التقارير الدورية: وثيقة واحدة لكل جهة ونوع وفترة (<الجهة>_<النوع>_<الفترة>).
+    // المسار: إعداد (محرر الجهة) ← مراجعة (مسؤول الجهة المسمّى في config/dutywork أو جهة أعلى) ← اعتماد (جهة أعلى أو الإدارة العامة
+    // أو مدير النظام، أي من له حق اعتماد الإنجاز). لا يراجع ولا يعتمد أحدٌ تقريرًا أعدّه. بعد الرفع تُجمَّد النسخة (snap)،
+    // والمعتمد مقفل: لا يعدّله أحد، ولا يلغي اعتماده إلا مدير النظام بسبب مكتوب.
+    match /reports/{id} {
+      function d() { return request.resource.data; }
+      function o() { return resource.data; }
+      function anc(p, u, i) { return p.size() <= i || (p[i] is string && p[i].size() > 0 && (u == p[i] || (u >= p[i] + '-' && u < p[i] + '.'))); }
+      function pathOk(p, u) { return p is list && p.size() >= 1 && p.size() <= 6 && p[p.size() - 1] == u
+        && anc(p, u, 0) && anc(p, u, 1) && anc(p, u, 2) && anc(p, u, 3) && anc(p, u, 4); }
+      function cfgPath() { return /databases/$(database)/documents/config/dutywork; }
+      function headOf(u) { return exists(cfgPath()) && get(cfgPath()).data.get('heads', {}).get(u, '') == me(); }
+      function adm() { return role() == 'admin' && strongAdmin(); }
+      function ed() { return role() == 'editor'; }
+      function below(u) { return myUnit() != '' && u >= myUnit() + '-' && u < myUnit() + '.'; }
+      function writes(u) { return adm() || (ed() && (myUnit() == 'gm' || myUnit() == u || below(u))); }
+      function over(u) { return adm() || (ed() && (myUnit() == 'gm' || below(u))); }
+      function ch() { return d().diff(o()).affectedKeys(); }
+      function validR() { return d().keys().hasOnly(['unit', 'path', 'kind', 'period', 'from', 'to', 'status', 'notes', 'obstacles', 'recs', 'snap', 'by',
+          'byName', 'createdAt', 'updatedAt', 'submittedAt', 'reviewedBy', 'reviewedByName', 'reviewedAt', 'approvedBy', 'approvedByName',
+          'approvedAt', 'returnNote', 'log'])
+        && d().kind in ['d', 'w', 'm', 'y'] && d().period.size() >= 4 && d().period.size() <= 10
+        && id == d().unit + '_' + d().kind + '_' + d().period
+        && d().get('notes', '').size() <= 6000 && d().get('obstacles', '').size() <= 6000 && d().get('recs', '').size() <= 6000
+        && d().get('returnNote', '').size() <= 1000 && d().get('snap', '') is string && d().get('snap', '').size() <= 900000
+        && d().log is list && d().log.size() <= 60; }
+      function sameCore() { return d().unit == o().unit && d().path == o().path && d().kind == o().kind && d().period == o().period
+        && d().by == o().by && d().get('createdAt', '') == o().get('createdAt', ''); }
+      allow read: if hasRole() && (myUnit() in ['gm', 'board'] || (myUnit() != '' && myUnit() in resource.data.path) || adm());
+      allow create: if hasRole() && writes(d().unit) && d().by == me() && d().status in ['draft', 'review'] && validR()
+        && d().unit.size() <= 40 && pathOk(d().path, d().unit) && !('reviewedBy' in d()) && !('approvedBy' in d());
+      allow update: if hasRole() && validR() && sameCore() && (
+        // الإعداد: محرر الجهة يحرر المسودة ويرفعها للمراجعة
+        (o().status == 'draft' && d().status in ['draft', 'review'] && writes(o().unit)
+          && !ch().hasAny(['reviewedBy', 'reviewedByName', 'reviewedAt', 'approvedBy', 'approvedByName', 'approvedAt']))
+        // المراجعة: مسؤول الجهة أو جهة أعلى، وليس المُعِدّ
+        || (o().status == 'review' && o().by != me() && (over(o().unit) || (ed() && headOf(o().unit)))
+          && ((d().status == 'reviewed' && d().reviewedBy == me()
+              && ch().hasOnly(['status', 'reviewedBy', 'reviewedByName', 'reviewedAt', 'updatedAt', 'log']))
+            || (d().status == 'draft' && ch().hasOnly(['status', 'returnNote', 'updatedAt', 'log']))))
+        // الاعتماد: جهة أعلى أو الإدارة العامة أو مدير النظام، وليس المُعِدّ
+        || (o().status == 'reviewed' && o().by != me() && over(o().unit)
+          && ((d().status == 'approved' && d().approvedBy == me()
+              && ch().hasOnly(['status', 'approvedBy', 'approvedByName', 'approvedAt', 'updatedAt', 'log']))
+            || (d().status == 'draft' && ch().hasOnly(['status', 'returnNote', 'updatedAt', 'log']))))
+        // إلغاء الاعتماد: مدير النظام فقط، ولا يغيّر شيئًا غير الحالة والسبب
+        || (o().status == 'approved' && adm() && d().status == 'draft' && d().get('returnNote', '').size() > 0
+          && ch().hasOnly(['status', 'returnNote', 'updatedAt', 'log'])));
+      allow delete: if hasRole() && o().status == 'draft' && (adm() || (ed() && o().by == me()));
     }
     // تفضيلات المستخدم (الإشعارات والمقروء والعروض المحفوظة): يقرؤها ويكتبها صاحبها فقط
     match /prefs/{email} {

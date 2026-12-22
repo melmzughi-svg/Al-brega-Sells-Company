@@ -146,13 +146,13 @@ window.__biParseCsv=parseCsv;
 
 /* ---------- decorate the Excel buttons ---------- */
 let seq=0;
-const isExcel=b=>/excel/i.test(b.textContent||'')||b.dataset.dt==='xlsx-tasks'||b.dataset.act==='export-all';
+const isExcel=b=>/excel/i.test(b.textContent||'')||b.dataset.dt==='xlsx-tasks'||b.dataset.act==='export-all'||!!b.querySelector('#imp-file');
 function decorate(){
   const roots=[document.getElementById('view'),document.getElementById('drawer-root'),document.getElementById('dlg')].filter(Boolean);
   roots.forEach(root=>root.querySelectorAll('.btn:not([data-bi-done]):not([data-bi])').forEach(b=>{
     const txt=(b.textContent||'').trim();
     const exp=isExcel(b)&&(b.tagName==='BUTTON')&&(/تصدير|export/i.test(txt)||!!b.querySelector('svg path[d^="M12 4v11"]'));
-    const imp=(b.tagName==='LABEL'&&isExcel(b)&&b.querySelector('input[type=file]'))||(b.dataset.sm==='import')||(b.dataset.cx==='import')||(b.dataset.dbt==='import')||(b.dataset.pm==='import');
+    const imp=(b.tagName==='LABEL'&&isExcel(b)&&b.querySelector('input[type=file]'))||(b.dataset.sm==='import')||(b.dataset.cx==='import')||(b.dataset.dbt==='import')||(b.dataset.pm==='import')||(b.dataset.fu==='import');
     if(!exp&&!imp)return;
     b.dataset.biDone='1';if(!b.id)b.id='bi-src-'+(++seq);
     const sm=b.classList.contains('sm');const prim=b.classList.contains('primary');
