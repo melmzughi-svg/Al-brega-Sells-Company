@@ -68,9 +68,9 @@ const TOOLS={
  needs:{kind:'app',ar:'كشوفات الاحتياجات',en:'Needs sheets',view:'needs',cols:['needs','batches']},
  cs:{kind:'app',ar:'خدمة الزبائن',en:'Customer service',view:'cs',cols:['tickets','notices','companies']},
  dir:{kind:'app',ar:'دليل الزبائن والمحطات',en:'Customers directory',view:'dir',cols:['companies']},
- esign:{kind:'app',ar:'التوقيع الإلكتروني',en:'E-signature',view:'esign',cols:[]},
- fuel:{kind:'app',ar:'تحليل احتياجات الوقود',en:'Fuel needs analysis',view:'fuel',cols:[]},
- debt:{kind:'app',ar:'لوحة الديون والتحصيل',en:'Debts & collection',view:'debts',cols:[],ro:1},
+ esign:{kind:'app',ar:'التوقيع الإلكتروني',en:'E-signature',view:'esign',cols:[],auto:1},
+ fuel:{kind:'app',ar:'تحليل احتياجات الوقود',en:'Fuel needs analysis',view:'fuel',cols:[],auto:1},
+ debt:{kind:'app',ar:'لوحة الديون والتحصيل',en:'Debts & collection',view:'debts',cols:[],ro:1,auto:1},
  sms:{kind:'app',ar:'لوحة SMS055',en:'SMS055 dashboard',view:'sms055',cols:[],ro:1},
  sales:{kind:'app',ar:'تحليل المبيعات',en:'Sales analysis',view:'sales',cols:[],ro:1},
  trf:{kind:'app',ar:'حركة التحويلات والاستلام',en:'Transfers & receipts',view:'transfers',cols:[],ro:1,more:[['receipts','أذونات الاستلام','Receipts']]}};
@@ -328,17 +328,21 @@ function exportX(){const x=DT.ui.tool;if(!x)return;const R=rowsFor(x.u,x.n,x.t),
 /* ---------- existing applications opened in the context of a duty ---------- */
 function openApp(view){const x=DT.ui.tool;if(!x)return;W.ctx={u:x.u,n:x.n,t:x.t,view,views:[TOOLS[x.t].view,...((TOOLS[x.t].more||[]).map(m=>m[0]))]};go(view)}
 function ctxBar(){const c=W.ctx;if(!c)return '';const d=dutiesOf(c.u)[c.n-1],T=TOOLS[c.t];
-  return `<div class="dw-ctx" role="status"><span class="dw-ctx-i">${ic(T.ico||'app')}</span><div><b>${esc(tr('تعمل على المهمة','Working on duty'))} ${c.n}${d?': '+esc(dutyTag(d)):''}</b><small>${esc(uTitle(c.u))} · ${esc(T.cols&&T.cols.length?tr('ما تحفظه هنا يُسجَّل على المهمة تلقائيًا','What you save here is logged on the duty automatically'):tr('بعد الاطلاع سجّل متابعة ليُحتسب العمل على المهمة','After reviewing, record a follow-up so the work counts for the duty'))}</small></div>
+  return `<div class="dw-ctx" role="status"><span class="dw-ctx-i">${ic(T.ico||'app')}</span><div><b>${esc(tr('تعمل على المهمة','Working on duty'))} ${c.n}${d?': '+esc(dutyTag(d)):''}</b><small>${esc(uTitle(c.u))} · ${esc((T.cols&&T.cols.length)||T.auto?tr('ما تحفظه هنا يُسجَّل على المهمة تلقائيًا','What you save here is logged on the duty automatically'):tr('بعد الاطلاع سجّل متابعة ليُحتسب العمل على المهمة','After reviewing, record a follow-up so the work counts for the duty'))}</small></div>
    <span class="dw-ctx-a">${canEdit(c.u)?`<button type="button" class="btn sm primary" data-dw="ctx-follow">${esc(tr('تسجيل متابعة','Record a follow-up'))}</button>`:''}<button type="button" class="btn sm" data-dw="ctx-back">${esc(tr('العودة إلى المهمة','Back to the duty'))}</button><button type="button" class="btn sm ghost" data-dw="ctx-end">${esc(tr('إنهاء','End'))}</button></span></div>`}
 const __render=render;
 render=function(){__render();try{const c=W.ctx,v=document.getElementById('view');if(c&&v&&c.views.includes(S.view)&&!v.querySelector('.dw-ctx'))v.insertAdjacentHTML('afterbegin',ctxBar())}catch(e){console.warn('dutywork',e)}};
 /* كل حفظ في تطبيق قائم أثناء «سياق مهمة» يُقيَّد على المهمة، دون تغيير وثيقة التطبيق نفسها */
 const SUM=o=>[o.no,o.title,o.subject,o.company,o.customer,o.name,o.tradeName].filter(Boolean).slice(0,2).join(' — ').slice(0,280);
+/* قيد مرتبط على المهمة الجارية: يُستدعى بعد كل حفظ ناجح في تطبيق فُتح من بطاقة مهمة. لا يغيّر وثيقة التطبيق. */
+function linkWork(col,id,title){const c=W.ctx,m=me()||{};if(!c||!canEdit(c.u)||!FS())return false;
+  FS().collection('duty_work').doc(uid('w')).set({unit:c.u,path:pathOf(c.u),duty:+c.n||0,tool:c.t,k:'app',title:String(title||col).slice(0,300),date:TODAY_ISO,status:'done',link:{col:String(col),id:String(id)},by:m.email||'',byName:m.name||'',ts:nowISO(),at:firebase.firestore.FieldValue.serverTimestamp(),log:[]})
+    .then(()=>toast(tr('حُفظ وسُجِّل العمل على المهمة','Saved and logged on the duty'))).catch(e=>console.warn('dutywork link',e));return true}
+/* اللوحات التي لا تحفظ عبر write() (الوقود، التوقيع الإلكتروني، الديون) تستدعي هذه بعد حفظها: tool هو مفتاح الأداة في TOOLS */
+function note(tool,col,id,title){try{const c=W.ctx;if(!c||c.t!==tool||!c.views.includes(S.view))return false;return linkWork(col,id,title)}catch(e){console.warn('dutywork',e);return false}}
 const __write=write;
 write=async function(col,id,obj,isNew){const r=await __write.apply(this,arguments);
-  try{const c=W.ctx,m=me()||{};if(c&&TOOLS[c.t].cols.includes(col)&&canEdit(c.u)&&FS()){const now=nowISO();
-    FS().collection('duty_work').doc(uid('w')).set({unit:c.u,path:pathOf(c.u),duty:+c.n||0,tool:c.t,k:'app',title:(SUM(obj||{})||col)+(isNew?'':' ('+tr('تحديث','update')+')'),date:TODAY_ISO,status:'done',link:{col,id:String(id)},by:m.email||'',byName:m.name||'',ts:now,at:firebase.firestore.FieldValue.serverTimestamp(),log:[]})
-      .then(()=>toast(tr('حُفظ وسُجِّل العمل على المهمة','Saved and logged on the duty'))).catch(e=>console.warn('dutywork link',e))}}catch(e){console.warn('dutywork',e)}
+  try{const c=W.ctx;if(c&&TOOLS[c.t].cols.includes(col))linkWork(col,id,(SUM(obj||{})||col)+(isNew?'':' ('+tr('تحديث','update')+')'))}catch(e){console.warn('dutywork',e)}
   return r};
 
 /* ---------- administrator: unit heads and sales-region mapping ---------- */
@@ -353,7 +357,9 @@ function cfgDlg(){if(!isAdmin())return;const rows=salesRows()||[],rg=[...new Set
 async function cfgSave(){const heads={},regions={},sp=v=>v.split(/[،,]/).map(x=>x.trim()).filter(Boolean).slice(0,40);
   document.querySelectorAll('#dlg tr[data-dw-cu]').forEach(r=>{const u=r.dataset.dwCu;let h=r.querySelector('.dw-ch').value.trim().toLowerCase();if(h&&!h.includes('@')&&/^[a-z0-9]{3,30}$/.test(h))h+='@u.brega-sales.web.app';if(h)heads[u]=h.slice(0,200);
     const a=sp(r.querySelector('.dw-cr').value),b=sp(r.querySelector('.dw-cw').value);if(a.length||b.length)regions[u]={rgn:a,wn:b}});
-  try{await FS().collection('config').doc('dutywork').set({heads,regions,by:(me()||{}).email||'',updatedAt:nowISO()});dlg.close();toast(tr('تم الحفظ','Saved'))}catch(e){document.getElementById('f-err').textContent=errMsg(e)}}
+  try{await FS().collection('config').doc('dutywork').set({heads,regions,by:(me()||{}).email||'',updatedAt:nowISO()});dlg.close();toast(tr('تم الحفظ','Saved'));
+    /* شرائح المناطق في تحليل المبيعات تُعاد بحسب الربط الجديد */
+    const cx=window.__cx;if(cx&&cx.rebuildSlices)cx.load('sales').then(()=>cx.rebuildSlices(true)).then(n=>{if(n)toast(tr('حُدّثت شرائح مبيعات المناطق','Region sales slices updated'))}).catch(e=>console.warn('dutywork slices',e))}catch(e){document.getElementById('f-err').textContent=errMsg(e)}}
 
 /* ---------- events ---------- */
 function goEntry(id){const e=W.list.get(id);if(!e)return;const gr=document.getElementById('gres');if(gr)gr.hidden=true;const t=e.tool;DT.ui.tool={u:e.unit,n:+e.duty||0,t};DT.ui.tab='guide';DT.ui.unit=e.unit;W.ui.allDuties=!(+e.duty);if(S.view!=='duties')go('duties');else render();setTimeout(()=>editEntry(id),60)}
@@ -410,6 +416,6 @@ document.addEventListener('keydown',e=>{if(e.key!=='Enter')return;const t=e.targ
 @media print{.dw-ctx,.dw-tools,.dw-board .dt-acts{display:none!important}}
 `;document.head.appendChild(st)})();
 
-window.__dw={W,TOOLS,ST,DST,PER,REG,pathOf,under,inScope,canEdit,period,prevPeriod,nextPeriod,periodLabel,mName,addD,events,entries,dOf,live,plan,toolsOf,tLabel,issLate,ioLate,itemState,lateItems,salesFor,regionOf,WIDE,tgtCalc,nf,goEntry,openTool,ic};
+window.__dw={note,W,TOOLS,ST,DST,PER,REG,pathOf,under,inScope,canEdit,period,prevPeriod,nextPeriod,periodLabel,mName,addD,events,entries,dOf,live,plan,toolsOf,tLabel,issLate,ioLate,itemState,lateItems,salesFor,regionOf,WIDE,tgtCalc,nf,goEntry,openTool,ic};
 start();
 })();

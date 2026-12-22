@@ -211,7 +211,10 @@ async function load(force){if(FU.loading&&!force)return FU.loading;
   })();return FU.loading}
 function mergeCfg(x){const d=DEF();if(!x)return d;const o=Object.assign(d,x);o.rates=Object.assign({},d.rates,x.rates||{});o.price=Object.assign({},d.price,x.price||{});return o}
 function meta(o){const m=me();return Object.assign(o,{updatedBy:m.email,by:String(m.name||m.email||'').slice(0,120),at:new Date().toISOString()})}
-async function logIt(action,id,summary){try{const m=me();await window.__fs().collection('log').add({at:firebase.firestore.FieldValue.serverTimestamp(),ts:new Date().toISOString(),user:m.email,name:m.name||'',action,col:COL,id,summary:String(summary).slice(0,1500)})}catch(e){}}
+async function logIt(action,id,summary){
+  /* إن فُتحت اللوحة من بطاقة مهمة يُقيَّد الحفظ على المهمة (dutywork.js)؛ الاستيراد بالجملة يُقيَّد مرة واحدة */
+  try{if(!FU.bulk&&window.__dw&&window.__dw.note)window.__dw.note('fuel',COL,id,action+': '+String(summary).slice(0,200))}catch(e){}
+  try{const m=me();await window.__fs().collection('log').add({at:firebase.firestore.FieldValue.serverTimestamp(),ts:new Date().toISOString(),user:m.email,name:m.name||'',action,col:COL,id,summary:String(summary).slice(0,1500)})}catch(e){}}
 function cleanEntity(e){const str=(v,n)=>String(v==null?'':v).trim().slice(0,n);const lines=(e.lines||[]).slice(0,200).map(l=>{const o={k:str(l.k,10)};['cat','label','src'].forEach(k=>{if(l[k]!=null&&l[k]!=='')o[k]=str(l[k],k==='label'?200:20)});['n','a','kw','h','d','lf','rate','hr','m0','m1','rcv','s0','s1'].forEach(k=>{const v=toNum(l[k]);if(v!=null)o[k]=v});if(l.intl)o.intl=true;return o});
   const o={kind:'entity',name:str(e.name,200),sector:SECTORS[e.sector]?e.sector:'gov',region:str(e.region,120),product:PRODUCTS[e.product]?e.product:'diesel',period:/^\d{4}-\d{2}$/.test(e.period||'')?e.period:thisMonth(),docs:e.docs!==false,lines,notes:str(e.notes,2000),status:['draft','reviewed','approved'].includes(e.status)?e.status:'draft',ref:str(e.ref,120),contact:str(e.contact,200)};
   const rq=toNum(e.request);if(rq!=null)o.request=rq;const cs=toNum(e.cons);if(cs!=null)o.cons=cs;return o}
@@ -629,7 +632,8 @@ document.addEventListener('click',async e=>{const inDlg=!!(e.target.closest&&e.t
     try{await deleteEntity(src.id);await load(true);dlg.close();render();toast(tr('تم الحذف','Deleted'))}catch(err){a.disabled=false;toast(errMsg(err))}return}
   if(act==='view-local'){const P=FU.pending;if(!P)return;P.ents.forEach((x,i)=>{x.id='local_'+i});FU.local=P;FU.pending=null;dlg.close();Object.assign(UI(),{m:'',prod:'',sec:'',rg:'',cls:'',q:'',tab:'dash'});render();return}
   if(act==='save-import'){const P=FU.pending;if(!P)return;const msg=document.getElementById('fu-msg');a.disabled=true;msg.style.color='';let n=0;
-    try{for(const x of P.ents){const ex=FU.ents.find(y=>norm(y.name)===norm(x.name)&&y.period===x.period&&y.product===x.product);await saveEntity(x,ex?ex.id:null);n++;msg.textContent=tr(`جارٍ الحفظ… ${n}/${P.ents.length}`,`Saving… ${n}/${P.ents.length}`)}
+    try{FU.bulk=true;try{for(const x of P.ents){const ex=FU.ents.find(y=>norm(y.name)===norm(x.name)&&y.period===x.period&&y.product===x.product);await saveEntity(x,ex?ex.id:null);n++;msg.textContent=tr(`جارٍ الحفظ… ${n}/${P.ents.length}`,`Saving… ${n}/${P.ents.length}`)}}finally{FU.bulk=false}
+      try{if(window.__dw&&window.__dw.note)window.__dw.note('fuel',COL,'import','استيراد كشف احتياج الوقود: '+n+' جهة')}catch(e){}
       FU.pending=null;FU.local=null;await load(true);dlg.close();Object.assign(UI(),{m:'',prod:'',sec:'',rg:'',cls:'',q:'',tab:'dash'});render();toast(tr(`تم حفظ ${fn(n)} جهة`,`${fn(n)} entities saved`))}
     catch(err){a.disabled=false;msg.style.color='var(--crit)';msg.textContent=(n?tr(`حُفظت ${n} جهة ثم توقف الحفظ: `,`${n} saved, then stopped: `):'')+errMsg(err)}return}
   if(act==='save-cfg'){const c=JSON.parse(JSON.stringify(cfg()));document.querySelectorAll('#view [data-fu-set]').forEach(i=>{c[i.dataset.fuSet]=+i.value});document.querySelectorAll('#view [data-fu-rate]').forEach(i=>{c.rates[i.dataset.fuRate]=toNum(i.value)});document.querySelectorAll('#view [data-fu-price]').forEach(i=>{c.price[i.dataset.fuPrice]=N(i.value,0)});
