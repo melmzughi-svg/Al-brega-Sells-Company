@@ -27,6 +27,9 @@ const out = {};
     // calendar
     await page.evaluate(() => go('calendar')); await page.waitForTimeout(500);
     out.calendarCells = await page.evaluate(() => document.querySelectorAll('.cal-c[data-cal-day]').length);
+    // the title icon keeps its small size, and the top bar leaves the home-screen look (2.41.1)
+    out.calendarIconSize = await page.evaluate(() => { const r = document.querySelector('#view h2.page-title svg').getBoundingClientRect(); return r.width <= 28 && r.height <= 28; });
+    out.calendarTopBar = await page.evaluate(() => !document.body.classList.contains('on-home') && !document.getElementById('app-crumb').hidden);
     out.calendarEvents = await page.evaluate(() => document.querySelectorAll('.cal-ev i').length);
     out.calendarNavItem = await page.evaluate(() => [...document.querySelectorAll('nav a,nav button,.nav a,.nav button,.side a,.side button')].some(a=>/التقويم/.test(a.textContent)));
     out.hijriShown = await page.evaluate(() => [...document.querySelectorAll('.cal-h')].some(h => h.textContent.trim().length > 0));
@@ -61,6 +64,6 @@ const out = {};
     out.noReloadOnInstall = await page.evaluate(() => !!(window.__me && window.__me()) && performance.getEntriesByType('navigation')[0].type !== 'reload');
     await browser.close(); }
   console.log(JSON.stringify(out, null, 1));
-  const ok = out.bellMounted && out.whatsNewShown && out.seenVerStored && out.badge !== '0' && out.openedView === 'duties' && out.seenSaved && out.calendarCells >= 28 && out.calendarEvents >= 2 && out.calendarNavItem && out.versionFooter && out.appPanel && out.prefsPanel && out.healthHiddenForEditor && out.manifestLinked && out.healthPanel && out.errorScreen && out.errorRef && out.errorLogged && out.recovered && !out.wErrors.length && !out.adminErrors.length && out.swActive && out.swCache >= 5 && out.noReloadOnInstall;
+  const ok = out.bellMounted && out.whatsNewShown && out.seenVerStored && out.badge !== '0' && out.openedView === 'duties' && out.seenSaved && out.calendarCells >= 28 && out.calendarIconSize && out.calendarTopBar && out.calendarEvents >= 2 && out.calendarNavItem && out.versionFooter && out.appPanel && out.prefsPanel && out.healthHiddenForEditor && out.manifestLinked && out.healthPanel && out.errorScreen && out.errorRef && out.errorLogged && out.recovered && !out.wErrors.length && !out.adminErrors.length && out.swActive && out.swCache >= 5 && out.noReloadOnInstall;
   console.log(ok ? 'PWA/NOTIFY OK' : 'PWA/NOTIFY FAIL'); process.exit(ok ? 0 : 1);
 })().catch(e => { console.error(e); process.exit(1); });
