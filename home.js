@@ -86,6 +86,8 @@ function mountTop(){const top=document.querySelector('header.top');if(!top||docu
 function updTop(){mountTop();const home=S.view==='home';document.body.classList.toggle('on-home',home);
   const a=document.getElementById('apps-btn');if(a)a.setAttribute('aria-current',String(home));
   const c=document.getElementById('app-crumb');if(c){const v=VIEWS.find(x=>x.id===S.view);c.hidden=home||!v;if(v&&!home)c.innerHTML=icon(v.id,22)+`<b>${esc(v.label)}</b>`}}
+/* pages that render themselves outside this file (the calendar in notify.js) refresh the top bar through this */
+window.__updTop=updTop;
 document.addEventListener('click',e=>{const t=e.target.closest&&e.target.closest('#apps-btn,.side .brand[data-hm],[data-hm]');if(!t)return;
   if(t.id==='apps-btn'||t.classList.contains('brand')){go('home');return}
   const id=t.dataset.hm;if(id&&VIEWS.some(v=>v.id===id))go(id)});
