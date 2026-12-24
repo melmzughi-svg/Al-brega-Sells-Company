@@ -5,9 +5,9 @@ const FAKE = fs.readFileSync(path.join(__dirname, 'fakefb.js'), 'utf8');
 const BASE = process.env.BASE || 'http://127.0.0.1:8765/index.html';
 const VER = (fs.readFileSync(path.join(__dirname, '..', '..', 'version.js'), 'utf8').match(/APP_VERSION='([^']+)'/) || [])[1] || '';
 
-async function open({ user, data, fail = null, lang = 'ar', theme = 'light', extraInit = '' , onPopup, sw = false }) {
+async function open({ user, data, fail = null, lang = 'ar', theme = 'light', extraInit = '' , onPopup, sw = false, tz = '' }) {
   const browser = await chromium.launch();
-  const ctx = await browser.newContext({ viewport: { width: 1366, height: 900 }, locale: lang === 'en' ? 'en-GB' : 'ar', serviceWorkers: sw ? 'allow' : 'block' });
+  const ctx = await browser.newContext({ viewport: { width: 1366, height: 900 }, locale: lang === 'en' ? 'en-GB' : 'ar', serviceWorkers: sw ? 'allow' : 'block', ...(tz ? { timezoneId: tz } : {}) });
   const page = await ctx.newPage();
   const errors = [];
   page.on('pageerror', e => errors.push(String(e && e.message || e)));

@@ -10,9 +10,9 @@ const tr=(a,b)=>EN()&&b?b:a;
 const me=()=>(window.__me&&window.__me())||null;
 const FS=()=>window.__fs&&window.__fs();
 const say=m=>{try{toast(m)}catch(e){}};
-const DEF={invite:true,assign:true,review:true,due:true,meet:true,contract:true,ticket:true,browser:false};
+const DEF={invite:true,assign:true,review:true,due:true,meet:true,contract:true,ticket:true,mail:true,browser:false};
 const NT={raw:null,prefs:null,seen:{},items:[],open:false,notified:null,sub:null,timer:null};
-const TYPE={invite:['دعوة اجتماع','Meeting invitation','p-fl'],assign:['تكليف جديد','New assignment','p-info'],review:['بانتظار الاعتماد','Awaiting approval','p-warn'],due:['موعد تكليف','Assignment due','p-crit'],meet:['اجتماع','Meeting','p-fl'],contract:['عقد','Contract','p-warn'],esign:['توقيع إلكتروني','E-signature','p-info'],ticket:['طلب زبون','Customer request','p-crit']};
+const TYPE={invite:['دعوة اجتماع','Meeting invitation','p-fl'],assign:['تكليف جديد','New assignment','p-info'],review:['بانتظار الاعتماد','Awaiting approval','p-warn'],due:['موعد تكليف','Assignment due','p-crit'],meet:['اجتماع','Meeting','p-fl'],contract:['عقد','Contract','p-warn'],esign:['توقيع إلكتروني','E-signature','p-info'],ticket:['طلب زبون','Customer request','p-crit'],mail:['البريد','Mail','p-info']};
 const unit=()=>{const m=me();return m?m.unit||'':''};
 const nd=n=>{n=Math.abs(n);if(EN())return n+(n===1?' day':' days');return n===1?'يوم واحد':n===2?'يومان':n<=10?n+' أيام':n+' يومًا'};
 const isTop=()=>{const m=me();return !!m&&(m.role==='admin'||['gm','board'].includes(m.unit))};
@@ -67,6 +67,8 @@ function compute(){const m=me();if(!m)return[];const p=NT.prefs||DEF,u=unit(),to
     push({id:'c-'+c.id+'-'+d.alert,type:'contract',at:d.effEnd||'',title:tr('عقد','Contract')+' · '+d.alert,body:(c.no||'')+' — '+(c.company||''),prio:d.alert==='عاجل'?3:1,open:()=>{go('contracts');setTimeout(()=>openContract(c.id),80)}})});
   if(p.ticket)(S.tickets||[]).forEach(t=>{if(t.status==='مغلق'||!t.dueDate)return;const d=days(today,t.dueDate);if(d>1)return;
     push({id:'t-'+t.id+'-'+(d<0?'late':'soon'),type:'ticket',at:t.dueDate,title:d<0?tr('طلب زبون متأخر','Overdue customer request'):tr('طلب زبون يستحق اليوم أو غدًا','Customer request due now'),body:(t.no?t.no+' — ':'')+(t.customer||t.subject||''),prio:d<0?3:1,open:()=>{go('cs');setTimeout(()=>openTicket(t.id),80)}})});
+  /* البريد الصادر والوارد: مراسلة محالة بانتظار الإجراء، أو اقترب موعد الرد عليها، أو تأخر */
+  if(p.mail!==false&&window.__mail&&window.__mail.alerts)window.__mail.alerts().forEach(a=>push({id:a.id,type:'mail',at:a.at,title:a.title+(a.late?' · '+nd(a.late):a.soon?' · '+nd(a.soon):''),body:a.body,prio:a.prio,open:()=>window.__mail.open(a.mid)}));
   out.sort((x,y)=>(y.prio-x.prio)||String(y.at).localeCompare(String(x.at)));return out}
 const unread=()=>NT.items.filter(i=>!NT.seen[i.id]);
 
@@ -80,7 +82,7 @@ function mount(){const box=document.querySelector('.top-actions');if(!box||docum
   document.addEventListener('keydown',e=>{if(e.key==='Escape'&&NT.open)toggle(false)});}
 function toggle(v){NT.open=v==null?!NT.open:v;const p=document.getElementById('nt-panel');if(!p)return;p.hidden=!NT.open;if(NT.open)paint()}
 function badge(){const b=document.querySelector('#nt-btn .nt-badge');if(!b)return;const n=unread().length;b.hidden=!n;b.textContent=n>99?'99+':String(n);const btn=document.getElementById('nt-btn');if(btn)btn.classList.toggle('has',n>0)}
-function groupOf(it){const d=it.at?days(TODAY_ISO,String(it.at).slice(0,10)):0;if(it.type==='due'&&it.prio===3||it.type==='ticket'&&it.prio===3||it.type==='contract'&&it.prio===3)return 0;if(d<=0)return 1;if(d<=7)return 2;return 3}
+function groupOf(it){const d=it.at?days(TODAY_ISO,String(it.at).slice(0,10)):0;if(it.type==='due'&&it.prio===3||it.type==='ticket'&&it.prio===3||it.type==='contract'&&it.prio===3||it.type==='mail'&&it.prio===3)return 0;if(d<=0)return 1;if(d<=7)return 2;return 3}
 const GL=[['متأخر وعاجل','Overdue & urgent'],['اليوم','Today'],['هذا الأسبوع','This week'],['لاحقًا','Later']];
 function paint(){const p=document.getElementById('nt-panel');if(!p)return;const items=NT.items;
   const groups=[[],[],[],[]];items.forEach(i=>groups[groupOf(i)].push(i));
@@ -95,10 +97,10 @@ function browserNotify(items){if(!NT.prefs||!NT.prefs.browser||!('Notification' 
   let n=0;items.forEach(it=>{if(NT.notified.has(it.id)||NT.seen[it.id])return;NT.notified.add(it.id);if(n++>=3)return;
     try{const x=new Notification(it.title,{body:it.body||'',icon:'icons/icon-192.png',dir:EN()?'ltr':'rtl',lang:EN()?'en':'ar',tag:it.id});x.onclick=()=>{window.focus();it.open();x.close()}}catch(e){}})}
 function refresh(){if(!me())return;mount();NT.items=compute();badge();if(NT.open)paint();browserNotify(NT.items)}
-const refreshSoon=(()=>{let t;return()=>{clearTimeout(t);t=setTimeout(refresh,150)}})();
+const refreshSoon=(()=>{let t;return()=>{clearTimeout(t);t=setTimeout(refresh,150)}})();window.__ntRefresh=refreshSoon;
 
 /* ---------- preferences panel (settings page) ---------- */
-const LBL={invite:['دعوات الاجتماعات الجديدة وتغيير مواعيدها أو إلغاؤها','New meeting invitations, reschedules and cancellations'],assign:['التكليفات الجديدة لإدارتي','New assignments for my department'],review:['تكليفات بانتظار اعتمادي','Assignments awaiting my approval'],due:['مواعيد التكليفات (متأخرة أو خلال 3 أيام)','Assignment deadlines (overdue or within 3 days)'],meet:['الاجتماعات خلال الأسبوع','Meetings this week'],contract:['العقود القريبة من الانتهاء','Contracts near expiry'],ticket:['طلبات الزبائن المستحقة','Customer requests due']};
+const LBL={invite:['دعوات الاجتماعات الجديدة وتغيير مواعيدها أو إلغاؤها','New meeting invitations, reschedules and cancellations'],assign:['التكليفات الجديدة لإدارتي','New assignments for my department'],review:['تكليفات بانتظار اعتمادي','Assignments awaiting my approval'],due:['مواعيد التكليفات (متأخرة أو خلال 3 أيام)','Assignment deadlines (overdue or within 3 days)'],meet:['الاجتماعات خلال الأسبوع','Meetings this week'],contract:['العقود القريبة من الانتهاء','Contracts near expiry'],ticket:['طلبات الزبائن المستحقة','Customer requests due'],mail:['البريد: المراسلات المحالة ومواعيد الرد','Mail: referred letters and reply dates']};
 function prefsPanel(){const p=NT.prefs||DEF;const perm=('Notification' in window)?Notification.permission:'unsupported';
   return `<div class="panel" id="nt-prefs"><h3 class="section-title">${SV.bell}${esc(tr('الإشعارات','Notifications'))}</h3>
    <p class="muted" style="margin:0 0 10px;font-size:13px">${esc(tr('اختر ما يظهر في جرس الإشعارات. تُحفظ هذه التفضيلات لحسابك على كل الأجهزة.','Choose what the bell shows. Preferences are saved to your account on every device.'))}</p>
