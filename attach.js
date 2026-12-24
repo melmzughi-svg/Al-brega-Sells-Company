@@ -27,6 +27,8 @@ const IC={
  clip:sv('<path d="m21.4 11.1-9.2 9.2a6 6 0 0 1-8.5-8.5l9.2-9.2a4 4 0 0 1 5.7 5.7l-9.2 9.2a2 2 0 0 1-2.8-2.8l8.5-8.5"/>'),
  scan:sv('<path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2"/><path d="M7 12h10"/>'),
  up:sv('<path d="M12 16V4m0 0L7.5 8.5M12 4l4.5 4.5M4 16v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/>'),
+ folder:sv('<path d="M3 7a2 2 0 0 1 2-2h4l2 2.5h8a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M8 13.5h8"/>'),
+ printer:sv('<path d="M7 8V4h10v4"/><rect x="3" y="8" width="18" height="8" rx="2"/><path d="M7 14h10v6H7z"/><path d="M17 11.5h.01"/>'),
  x:sv('<path d="M18 6 6 18M6 6l12 12"/>'),
  check:sv('<path d="m5 12.5 4.5 4.5L19 7.5"/>',2.4),
  rot:sv('<path d="M20 12a8 8 0 1 1-2.4-5.7L20 8.5"/><path d="M20 3.5v5h-5"/>'),
@@ -53,11 +55,12 @@ const IC={
 const cache=new Map();
 const toB64=blob=>new Promise((res,rej)=>{const r=new FileReader();r.onload=()=>res(String(r.result).split(',')[1]||'');r.onerror=()=>rej(r.error);r.readAsDataURL(blob)});
 /* scope: who may open the file, inherited from the record it belongs to (see firestore.rules → files).
-   {k:'all'} | {k:'units',u:[...]} | {k:'meeting',id} | {k:'esign',id} (a document sent for signature: its sender and signers). Missing scope means a record everyone with a role reads. */
+   {k:'all'} | {k:'units',u:[...]} | {k:'meeting',id} | {k:'esign',id} (a document sent for signature: its sender and signers) | {k:'mail',id} (a letter in the mail register: whoever sees its entry). Missing scope means a record everyone with a role reads. */
 const normScope=sc=>{sc=typeof sc==='function'?sc():sc;if(!sc||!sc.k)return {k:'all'};
   if(sc.k==='units')return {k:'units',u:[...new Set((sc.u||[]).filter(Boolean).map(String))].slice(0,60)};
   if(sc.k==='meeting'&&sc.id)return {k:'meeting',id:String(sc.id)};
-  if(sc.k==='esign'&&sc.id)return {k:'esign',id:String(sc.id)};return {k:'all'}};
+  if(sc.k==='esign'&&sc.id)return {k:'esign',id:String(sc.id)};
+  if(sc.k==='mail'&&sc.id)return {k:'mail',id:String(sc.id)};return {k:'all'}};
 async function upload(blob,name,extra,onProg,scope){
   const fs=FSX();if(!fs)throw new Error(tr('قاعدة البيانات غير متصلة','Database not connected'));
   if(blob.size>MAX_MB*1048576)throw new Error(tr(`الحجم أكبر من ${MAX_MB} ميغابايت`,`larger than ${MAX_MB} MB`));
@@ -118,7 +121,7 @@ function field(key,list,opts={}){
   s.onChange=opts.onChange||null;s.scope=opts.scope||null;s.ro=!!opts.readonly;s.name=opts.name||'';ST.set(key,s);
   const zone=s.ro?'':`<div class="att-zone" data-att-drop="${H(key)}"><span class="att-zi">${IC.clip}</span>
     <span class="att-zt"><b>${H(tr('أرفق المستندات','Attach documents'))}</b><small>${H(tr('اسحب الملفات وأفلتها هنا، أو امسح المستند الورقي بكاميرا الجهاز','Drop files here, or scan a paper document with your camera'))}</small></span>
-    <span class="att-zb"><button type="button" class="att-btn" data-att-act="pick" data-key="${H(key)}">${IC.up}${H(tr('رفع ملف','Upload file'))}</button><button type="button" class="att-btn att-scan" data-att-act="scan" data-key="${H(key)}">${IC.scan}${H(tr('مسح ضوئي','Scan'))}</button></span></div>`;
+    <span class="att-zb"><button type="button" class="att-btn" data-att-act="pick" data-key="${H(key)}">${IC.up}${H(tr('رفع ملف','Upload file'))}</button><button type="button" class="att-btn att-scan" data-att-act="scan" data-key="${H(key)}">${IC.scan}${H(tr('مسح ضوئي','Scan'))}</button>${DESK()?`<button type="button" class="att-btn" data-att-act="device" data-key="${H(key)}" title="${H(tr('المسح مباشرة من الماسح الضوئي المتصل بهذا الحاسوب','Scan directly from the scanner connected to this computer'))}">${IC.printer}${H(tr('الماسح المتصل','Connected scanner'))}</button>`:''}${canFolder()?`<button type="button" class="att-btn" data-att-act="folder" data-key="${H(key)}" title="${H(tr('إرفاق ما حفظه الماسح الضوئي أو الطابعة في مجلد المسح','Attach what the scanner or printer saved in the scan folder'))}">${IC.folder}${H(tr('من مجلد الماسح','From scan folder'))}</button>`:''}</span></div>`;
   return `<div class="att${s.ro?' ro':''}" data-att="${H(key)}">${zone}<div class="att-list">${listHTML(key)}</div></div>`;
 }
 function view(list,opts={}){if(!list||!list.length)return opts.empty?`<div class="att-empty">${H(tr('لا توجد مرفقات','No attachments'))}</div>`:'';const key='v'+(++seq);ST.set(key,{list:list.slice(),pending:new Map(),fresh:new Set(),ro:true,waiters:[]});
@@ -145,6 +148,8 @@ function pickFiles(key){const i=document.createElement('input');i.type='file';i.
 document.addEventListener('click',async e=>{
   const b=e.target.closest('[data-att-act]');if(!b)return;e.preventDefault();const key=b.dataset.key,s=ST.get(key);if(!s)return;const act=b.dataset.attAct;
   if(act==='pick')return pickFiles(key);
+  if(act==='folder')return fromFolder(key);
+  if(act==='device')return fromDevice(key);
   if(act==='scan'){const r=await scanOpen({name:s.name});if(r)addBlobs(key,[{blob:r.blob,name:r.name,extra:{pages:r.pages,scanned:true}}]);return}
   const i=s.list.findIndex(x=>x.id===b.dataset.id);const a=s.list[i];if(!a)return;
   if(act==='open')return viewer(s.list,i);
@@ -157,6 +162,79 @@ document.addEventListener('click',async e=>{
 document.addEventListener('dragover',e=>{const z=e.target.closest&&e.target.closest('[data-att-drop]');if(!z)return;e.preventDefault();z.classList.add('over')});
 document.addEventListener('dragleave',e=>{const z=e.target.closest&&e.target.closest('[data-att-drop]');if(z&&!z.contains(e.relatedTarget))z.classList.remove('over')});
 document.addEventListener('drop',e=>{const z=e.target.closest&&e.target.closest('[data-att-drop]');if(!z)return;e.preventDefault();z.classList.remove('over');const f=[...(e.dataTransfer.files||[])];if(f.length)addBlobs(z.dataset.attDrop,f.map(x=>({blob:x,name:x.name})))});
+
+/* ---------------- office scanner ----------------
+   Two ways to bring in a page scanned on an office scanner or a multifunction printer, next to the camera scanner:
+   1. Scan folder (Chrome and Edge on a computer): the scanner saves to a folder ("scan to folder"); the user picks that
+      folder once, and afterwards one click lists its newest PDF and image files for attaching. The folder is opened
+      read-only, and the browser remembers the choice on this computer only.
+   2. Connected scanner (desktop app only): the desktop app drives the Windows scanner (flatbed or document feeder) and
+      hands the pages back; they are joined here into one PDF. The button appears only inside the desktop app. */
+const canFolder=()=>typeof window.showDirectoryPicker==='function';
+const DESK=()=>{const d=window.bregaDesktop;return d&&typeof d.scan==='function'?d:null};
+const SCAN_EXT=/\.(pdf|jpe?g|png)$/i;
+function kvOpen(){return new Promise((res,rej)=>{const r=indexedDB.open('brega-scan',1);r.onupgradeneeded=()=>r.result.createObjectStore('kv');r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)})}
+async function kvGet(k){try{const db=await kvOpen();return await new Promise(res=>{const q=db.transaction('kv').objectStore('kv').get(k);q.onsuccess=()=>res(q.result||null);q.onerror=()=>res(null)})}catch(e){return null}}
+async function kvSet(k,v){try{const db=await kvOpen();await new Promise(res=>{const t=db.transaction('kv','readwrite');t.objectStore('kv').put(v,k);t.oncomplete=res;t.onerror=res;t.onabort=res})}catch(e){}}
+async function scanDir(change){
+  let h=change?null:await kvGet('dir');
+  if(h){try{let p=await h.queryPermission({mode:'read'});if(p!=='granted')p=await h.requestPermission({mode:'read'});if(p!=='granted')h=null}catch(e){h=null}}
+  if(!h){h=await window.showDirectoryPicker({id:'brega-scans',mode:'read'});await kvSet('dir',h)}
+  return h}
+async function dirFiles(h){const out=[];let seen=0;
+  for await(const e of h.values()){if(e.kind!=='file'||!SCAN_EXT.test(e.name))continue;if(++seen>600)break;try{out.push(await e.getFile())}catch(x){}}
+  return out.sort((a,b)=>b.lastModified-a.lastModified).slice(0,40)}
+const whenTxt=ms=>{const d=new Date(ms),z=n=>String(n).padStart(2,'0');return d.getFullYear()+'/'+z(d.getMonth()+1)+'/'+z(d.getDate())+' '+z(d.getHours())+':'+z(d.getMinutes())};
+function attDlg(title,body,foot){const d=document.createElement('dialog');d.className='att-dlg';
+  d.innerHTML=`<header><b dir="auto">${H(title)}</b><button type="button" class="att-x" data-ad="close" aria-label="${H(tr('إغلاق','Close'))}">${IC.x}</button></header><div class="att-dlg-b">${body}</div><footer>${foot}</footer>`;
+  document.body.appendChild(d);d.addEventListener('close',()=>d.remove());d.showModal();return d}
+async function fromFolder(key,change){
+  let h;try{h=await scanDir(change)}catch(e){if(!e||e.name!=='AbortError')say(tr('تعذّر فتح المجلد','Could not open the folder'));return}
+  let files=[];try{files=await dirFiles(h)}catch(e){say(tr('تعذّرت قراءة المجلد','Could not read the folder'));return}
+  const recent=Date.now()-15*60e3;
+  const rows=files.map((f,i)=>{const k=kind(f);return `<label class="att-fr"><input type="checkbox" value="${i}"${f.lastModified>=recent?' checked':''}><span class="att-ic k-${k}"><b>${KLAB[k]}</b></span><span class="att-fn"><b dir="auto">${H(f.name)}</b><small>${H(whenTxt(f.lastModified))} · ${H(fsize(f.size))}</small></span></label>`}).join('');
+  const d=attDlg(tr('مجلد الماسح الضوئي','Scan folder')+' · '+(h.name||''),
+    files.length?`<p class="att-dn">${H(tr('أحدث ما حفظه الماسح في هذا المجلد. ما مُسح في آخر ربع ساعة محدَّد مسبقًا.','The newest files the scanner saved in this folder. Files scanned in the last 15 minutes are preselected.'))}</p><div class="att-fl">${rows}</div>`
+      :`<p class="att-dn">${H(tr('لا توجد في هذا المجلد ملفات PDF أو صور. امسح المستند من الماسح إلى هذا المجلد ثم اضغط «تحديث».','This folder has no PDF or image files. Scan the document to this folder, then press “Refresh”.'))}</p>`,
+    `<span class="att-dm" data-msg></span><button type="button" class="att-btn" data-ad="change">${H(tr('تغيير المجلد','Change folder'))}</button><button type="button" class="att-btn" data-ad="again">${H(tr('تحديث','Refresh'))}</button>${files.length?`<button type="button" class="att-btn att-go" data-ad="ok">${H(tr('إرفاق المحدَّد','Attach selected'))}</button>`:''}`);
+  d.addEventListener('click',ev=>{const b=ev.target.closest('[data-ad]');if(!b)return;const a=b.dataset.ad;
+    if(a==='close')return d.close();
+    if(a==='change'){d.close();return fromFolder(key,true)}
+    if(a==='again'){d.close();return fromFolder(key)}
+    if(a==='ok'){const sel=[...d.querySelectorAll('.att-fl input:checked')].map(x=>files[+x.value]).filter(Boolean);
+      if(!sel.length){d.querySelector('[data-msg]').textContent=tr('حدِّد ملفًا واحدًا على الأقل','Select at least one file');return}
+      d.close();addBlobs(key,sel.map(f=>({blob:f,name:f.name,extra:kind(f)==='pdf'?{scanned:true}:undefined})))}});
+}
+const DEV_ERR=()=>({'no-device':tr('لم يُعثر على ماسح ضوئي معرَّف في هذا الحاسوب. تأكد من تشغيله وتوصيله وتثبيت تعريفه.','No scanner is installed on this computer. Check that it is on, connected and its driver is installed.'),
+  empty:tr('لا يوجد ورق في الملقّم الآلي.','The document feeder is empty.'),busy:tr('الماسح مشغول الآن. حاول بعد قليل.','The scanner is busy. Try again shortly.'),
+  unsupported:tr('المسح المباشر متاح في نسخة ويندوز من البرنامج فقط.','Direct scanning is available in the Windows version of the app only.'),denied:tr('غير مسموح.','Not allowed.')});
+function fromDevice(key){
+  const desk=DESK(),s=ST.get(key);if(!desk||!s)return;const pages=[];let working=false;
+  const sel=(f,l,o)=>`<label>${H(l)}<select data-f="${f}">${o.map(([v,t,on])=>`<option value="${v}"${on?' selected':''}>${H(t)}</option>`).join('')}</select></label>`;
+  const d=attDlg(tr('الماسح الضوئي المتصل بالحاسوب','Scanner connected to this computer'),
+    `<div class="att-do">${sel('source',tr('مصدر الورق','Paper source'),[['flatbed',tr('السطح الزجاجي (صفحة واحدة)','Flatbed (one page)'),store('dsrc')!=='feeder'],['feeder',tr('الملقّم الآلي (عدة صفحات)','Document feeder (several pages)'),store('dsrc')==='feeder']])}
+      ${sel('color',tr('اللون','Colour'),[['gray',tr('رمادي','Grayscale'),true],['color',tr('ملوّن','Colour')],['bw',tr('أبيض وأسود','Black and white')]])}
+      ${sel('dpi',tr('الدقة','Resolution'),[['200','200 dpi'],['300','300 dpi',true]])}</div>
+     <p class="att-dn" data-msg>${H(tr('ضع المستند في الماسح ثم اضغط «امسح». يمكنك مسح عدة صفحات تباعًا ثم إرفاقها ملف PDF واحدًا.','Place the document in the scanner and press “Scan”. You can scan several pages one after another and attach them as one PDF.'))}</p><div class="att-pg"></div>`,
+    `<button type="button" class="att-btn" data-ad="scan">${IC.printer}${H(tr('امسح','Scan'))}</button><button type="button" class="att-btn att-go" data-ad="ok" disabled>${H(tr('إنهاء وإرفاق','Finish and attach'))}</button>`);
+  const msg=t=>{d.querySelector('[data-msg]').textContent=t},q=f=>d.querySelector(`[data-f="${f}"]`).value;
+  const draw=()=>{d.querySelector('.att-pg').innerHTML=pages.map((p,i)=>`<span class="att-pt"><img src="${p.url}" alt=""><b>${i+1}</b><button type="button" class="att-x rm" data-ad="rm" data-i="${i}" aria-label="${H(tr('حذف الصفحة','Remove page'))}">${IC.x}</button></span>`).join('');d.querySelector('[data-ad="ok"]').disabled=!pages.length||working};
+  d.addEventListener('close',()=>pages.forEach(p=>URL.revokeObjectURL(p.url)));
+  d.addEventListener('click',async ev=>{const b=ev.target.closest('[data-ad]');if(!b)return;const a=b.dataset.ad;
+    if(a==='close'){if(!working)d.close();return}
+    if(a==='rm'){const p=pages.splice(+b.dataset.i,1)[0];if(p)URL.revokeObjectURL(p.url);return draw()}
+    if(a==='scan'){if(working)return;working=true;b.disabled=true;draw();msg(tr('جارٍ المسح… لا تفتح غطاء الماسح.','Scanning… keep the scanner lid closed.'));store('dsrc',q('source'));
+      try{const r=await desk.scan({source:q('source'),color:q('color'),dpi:+q('dpi')});
+        if(!r||!r.ok)msg(DEV_ERR()[r&&r.error]||(tr('تعذّر المسح. ','Scanning failed. ')+String((r&&r.detail)||'').slice(0,160)));
+        else{for(const pg of r.pages||[]){const bin=atob(pg.data),u=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)u[i]=bin.charCodeAt(i);
+            const c=scaleTo(await decode(new Blob([u],{type:pg.type||'image/jpeg'})),2600),jb=await jpeg(c,.82);pages.push({w:c.width,h:c.height,u8:new Uint8Array(await jb.arrayBuffer()),url:URL.createObjectURL(jb)})}
+          msg(tr(`عدد الصفحات الممسوحة: ${pages.length}. امسح صفحة أخرى أو اضغط «إنهاء وإرفاق».`,`Pages scanned: ${pages.length}. Scan another page or press “Finish and attach”.`))}}
+      catch(e){msg(tr('تعذّر المسح.','Scanning failed.'))}
+      working=false;b.disabled=false;return draw()}
+    if(a==='ok'){if(!pages.length||working)return;const now=new Date(),z=n=>String(n).padStart(2,'0');
+      const name=`${s.name?s.name+' - ':''}${tr('مستند ممسوح','Scan')} ${now.getFullYear()}-${z(now.getMonth()+1)}-${z(now.getDate())} ${z(now.getHours())}${z(now.getMinutes())}`.replace(/[\\/:*?"<>|]+/g,'-');
+      const blob=makePDF(pages,name),n=pages.length;d.close();addBlobs(key,[{blob,name:name+'.pdf',extra:{pages:n,scanned:true}}])}});
+}
 
 /* ---------------- viewer ---------------- */
 let VD=null;const V={list:[],i:0,url:''};
@@ -556,6 +634,18 @@ const css=document.createElement('style');css.textContent=`
 .att-zi{flex:none;width:42px;height:42px;border-radius:12px;display:grid;place-items:center;background:var(--surface);color:var(--accent);box-shadow:var(--shadow)}.att-zi svg{width:21px;height:21px}
 .att-zt{flex:1;min-width:190px;display:flex;flex-direction:column;gap:2px}.att-zt b{font-size:14px}.att-zt small{color:var(--muted);font-size:12.5px;line-height:1.5}
 .att-zb{display:flex;gap:8px;flex-wrap:wrap}
+.att-btn.att-go{color:#fff;border-color:transparent;background:var(--accent)}.att-btn[disabled]{opacity:.5;cursor:default;pointer-events:none}
+.att-dlg{border:1px solid var(--line);border-radius:14px;padding:0;width:min(560px,calc(100vw - 24px));max-height:calc(100vh - 40px);background:var(--surface);color:var(--ink);box-shadow:0 24px 60px rgba(0,0,0,.3)}
+.att-dlg[open]{display:flex;flex-direction:column}.att-dlg::backdrop{background:rgba(8,20,40,.5)}
+.att-dlg header{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:12px 16px;border-bottom:1px solid var(--line)}
+.att-dlg-b{padding:12px 16px;overflow:auto;flex:1;min-height:0}.att-dlg footer{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:flex-end;padding:12px 16px;border-top:1px solid var(--line)}
+.att-dn{margin:0 0 10px;color:var(--muted);font-size:13px;line-height:1.7}.att-dm{margin-inline-end:auto;color:var(--crit);font-size:12.5px}
+.att-fl{display:grid;gap:6px}.att-fr{display:flex;align-items:center;gap:10px;padding:8px 10px;border:1px solid var(--line);border-radius:10px;cursor:pointer}.att-fr:hover{border-color:var(--accent)}
+.att-fr input{width:17px;height:17px;flex:none;accent-color:var(--accent)}.att-fn{display:grid;min-width:0}.att-fn b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13.5px}.att-fn small{color:var(--muted);font-size:12px}
+.att-do{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-bottom:10px}.att-do label{display:grid;gap:4px;font-size:12.5px;color:var(--muted)}
+.att-do select{padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--ink);font:inherit}
+.att-pg{display:flex;flex-wrap:wrap;gap:10px}.att-pt{position:relative;width:92px;height:124px;border:1px solid var(--line);border-radius:8px;overflow:hidden;background:var(--surface2)}
+.att-pt img{width:100%;height:100%;object-fit:cover}.att-pt b{position:absolute;inset-block-end:4px;inset-inline-start:6px;font-size:12px;background:rgba(0,0,0,.6);color:#fff;border-radius:6px;padding:0 6px}.att-pt .att-x{position:absolute;inset-block-start:2px;inset-inline-end:2px;background:var(--surface)}
 .att-btn{all:unset;box-sizing:border-box;cursor:pointer;display:inline-flex;align-items:center;gap:7px;height:38px;padding:0 15px;border-radius:10px;border:1px solid var(--line);background:var(--surface);font-size:13.5px;font-weight:600;color:var(--ink);transition:border-color .15s,color .15s,transform .15s,box-shadow .15s;white-space:nowrap}
 .att-btn svg{width:17px;height:17px;flex:none}.att-btn:hover{border-color:var(--accent);color:var(--accent);transform:translateY(-1px)}.att-btn:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .att-btn.att-scan{position:relative;overflow:hidden;color:#fff;border-color:transparent;background:linear-gradient(135deg,#0b5c8a,#1784c4 60%,#2aa3a0);box-shadow:0 6px 18px rgba(11,92,138,.32)}

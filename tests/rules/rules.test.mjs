@@ -581,7 +581,7 @@ await T('editor writes access-review denied',W.doc('config/access-review').set({
   await db.doc('reports/gm-fo-tr_m_2026-11').set(RP());await db.doc('reports/e_m_2026-11').set(RP({unit:'e',by:'e@b.ly'}));await db.doc('reports/w_m_2026-11').set(RP({unit:'w',by:'w@b.ly'}));
   await db.doc('assignments/AS').set({title:'x',status:'new',progress:0,log:[{a:1}],createdBy:'gm@b.ly',fromUnit:'gm',toUnit:'gm-fo',subUnit:'gm-fo-tr'});
   await db.doc('sales_report/b1').set({kind:'batch'});await db.doc('debts_report/b1').set({kind:'batch'});await db.doc('sms055/b1').set({kind:'batch'});await db.doc('transfers_report/b1').set({kind:'batch'})});
- const FO=as('fo@b.ly'),TR=as('tr@b.ly'),TRV=as('trv@b.ly'),IP=as('ip@b.ly'),WS=as('wsvc@b.ly'),HD=as('head@b.ly'),G2=as('gm2@b.ly'),CA=as('ca@b.ly');
+ const FO=as('fo@b.ly'),TR=as('tr@b.ly'),TRV=as('trv@b.ly'),IP=as('ip@b.ly'),WS=as('wsvc@b.ly'),HD=as('head@b.ly'),G2=as('gm2@b.ly'),CA=as('ca@b.ly');globalThis.__TR=TR;globalThis.__FO=FO;
  const dw=db=>db.collection('duty_work'),sub=(db,u)=>dw(db).where('path','array-contains',u);
  // reads
  await T('dw: editor reads own unit entry',W.doc('duty_work/W1').get(),1);
@@ -778,4 +778,107 @@ await T('editor writes access-review denied',W.doc('config/access-review').set({
  await T('cfg: everyone with a role reads it',TR.doc('config/dutywork').get(),1);
  await T('cfg: editor cannot name himself head',TR.doc('config/dutywork').set({heads:{'gm-fo-tr':'tr@b.ly'},regions:{}}),0);
  await T('cfg: admin writes it',A.doc('config/dutywork').set({heads:{'gm-fo-tr':'head@b.ly'},regions:{},by:'admin@b.ly',updatedAt:'t'}),1);}
+// --- incoming & outgoing mail: serial numbers, clerks, referral, confidentiality, cancellation, scans, text, linked work, signed copy
+{const Y=new Date(Date.now()+2*3600e3).getUTCFullYear(),TS='2026-12-24T10:00:00.000Z';
+ await env.withSecurityRulesDisabled(async c=>{const db=c.firestore();
+  for(const[k,v]of Object.entries({'clerk@b.ly':{role:'editor',unit:'gm-rep'},'sec@b.ly':{role:'editor',unit:'gm'},'boss@b.ly':{role:'editor',unit:'ca'}}))await db.doc('roles/'+k).set(v);
+  await db.doc('config/mail').set({clerks:['clerk@b.ly'],secret:['sec@b.ly']});
+  await db.doc('reports/gm-fo-tr_m_2026-11').set({unit:'gm-fo-tr',path:['gm-fo','gm-fo-tr'],kind:'m',period:'2026-11',from:'2026-11-01',to:'2026-11-30',by:'tr@b.ly',byName:'TR',createdAt:'t',notes:'',obstacles:'',recs:'',status:'approved',snap:'{"v":1}',updatedAt:'t',log:[{a:1}]});
+    await db.doc('reports/gm-fo-tr_m_2026-10').set({unit:'gm-fo-tr',path:['gm-fo','gm-fo-tr'],kind:'m',period:'2026-10',from:'2026-10-01',to:'2026-10-31',by:'tr@b.ly',byName:'TR',createdAt:'t',notes:'',obstacles:'',recs:'',status:'review',snap:'{"v":1}',updatedAt:'t',log:[{a:1}]})});
+ const CL=as('clerk@b.ly'),SEC=as('sec@b.ly'),BOSS=as('boss@b.ly');
+ const no=(dir,y,n)=>(dir==='in'?'وارد':'صادر')+'/'+y+'/'+String(n).padStart(4,'0');
+ const M=(by,o)=>Object.assign({dir:'in',year:Y,seq:1,no:no('in',Y,1),ref:'د/1',date:'2026-12-20',party:'ديوان المحاسبة',oversight:true,title:'طلب بيانات',cat:'',conf:'normal',units:['w'],vis:['w','gm'],people:[],
+   status:'open',due:'2026-12-30',repliedAt:'',replyTo:'',contractNo:'',note:'',keep:5,attachments:[{id:'f1',name:'a.pdf'}],by,byName:'n',ts:TS,regDate:'2026-12-24',at:NOW(),updatedAt:TS,updatedBy:by,log:[{ts:TS,by,name:'n',act:'reg'}]},o||{});
+ // the three documents are written together: counter, index of the number, and the entry
+ const reg=(db,id,doc,prev)=>{const b=db.batch(),k=doc.dir+'-'+doc.year;if(prev)b.update(db.doc('mail_seq/'+k),{n:doc.seq});else b.set(db.doc('mail_seq/'+k),{n:doc.seq});
+   b.set(db.doc('mail_no/'+k+'-'+doc.seq),{mail:id});b.set(db.doc('mail/'+id),doc);return b.commit()};
+ await T('mail: clerk registers the first incoming letter',reg(CL,'m1',M('clerk@b.ly')),1);
+ await T('mail: the same number cannot be taken twice',reg(CL,'m1b',M('clerk@b.ly'),true),0);
+ await T('mail: a number cannot be skipped',reg(CL,'m3',M('clerk@b.ly',{seq:3,no:no('in',Y,3)}),true),0);
+ await T('mail: entry without its counter and index refused',CL.doc('mail/solo').set(M('clerk@b.ly',{seq:2,no:no('in',Y,2)})),0);
+ await T('mail: counter cannot move without an entry',CL.doc('mail_seq/in-'+Y).update({n:2}),0);
+ await T('mail: index cannot be written alone',CL.doc('mail_no/in-'+Y+'-2').set({mail:'ghost'}),0);
+ await T('mail: second letter takes the next number',reg(CL,'m2',M('clerk@b.ly',{seq:2,no:no('in',Y,2),units:['e'],vis:['e','gm'],status:'info',due:''}),true),1);
+ await T('mail: another year than the current one refused',reg(CL,'my',M('clerk@b.ly',{year:Y-1,no:no('in',Y-1,1)})),0);
+ await T('mail: entry needs the scanned letter',reg(CL,'mna',M('clerk@b.ly',{seq:3,no:no('in',Y,3),attachments:[]}),true),0);
+ await T('mail: entry in another name refused',reg(CL,'mo',M('w@b.ly',{seq:3,no:no('in',Y,3)}),true),0);
+ await T('mail: client time instead of server time refused',reg(CL,'mt',M('clerk@b.ly',{seq:3,no:no('in',Y,3),at:new Date('2020-01-01')}),true),0);
+ await T('mail: unknown field refused',reg(CL,'mx',M('clerk@b.ly',{seq:3,no:no('in',Y,3),owner:true}),true),0);
+ await T('mail: department editor cannot register incoming',reg(W,'mw',M('w@b.ly',{seq:3,no:no('in',Y,3)}),true),0);
+ await T('mail: department editor registers own outgoing',reg(W,'o1',M('w@b.ly',{dir:'out',no:no('out',Y,1),status:'info',due:''})),1);
+ await T('mail: department editor cannot register outgoing of another unit',reg(W,'o2',M('w@b.ly',{dir:'out',seq:2,no:no('out',Y,2),units:['e'],vis:['e','gm'],status:'info',due:''}),true),0);
+ await T('mail: viewer cannot register',reg(WV,'ov',M('wv@b.ly',{dir:'out',seq:2,no:no('out',Y,2),status:'info',due:''}),true),0);
+ await T('mail: backdated move is for the administrator',reg(CL,'old1',M('clerk@b.ly',{year:2025,no:no('in',2025,1),from:'O1',attachments:[]})),0);
+ await T('mail: administrator moves an old entry into its year',reg(A,'old1',M('admin@b.ly',{year:2025,no:no('in',2025,1),from:'O1',attachments:[],regDate:'2025-11-03'})),1);
+ // reading
+ await T('mail: referred unit reads it',W.doc('mail/m1').get(),1);
+ await T('mail: unit above the referred unit reads it',G.doc('mail/m1').get(),1);
+ await T('mail: another unit cannot read it',E.doc('mail/m1').get(),0);
+ await T('mail: clerk reads every ordinary letter',CL.collection('mail').where('conf','==','normal').get(),1);
+ await T('mail: unit lists its own letters',W.collection('mail').where('vis','array-contains','w').get(),1);
+ await T('mail: unit cannot list letters of another unit',W.collection('mail').where('vis','array-contains','e').get(),0);
+ await T('mail: nobody lists the whole register except the administrator',W.collection('mail').get(),0);
+ await T('mail: administrator lists the register',A.collection('mail').get(),1);
+ // handling
+ const up=(by,o)=>Object.assign({updatedAt:'t2',updatedBy:by},o);
+ await T('mail: referred unit changes the status',W.doc('mail/m1').update(up('w@b.ly',{status:'replied',repliedAt:'2026-12-25',log:[{a:1},{a:2}]})),1);
+ await T('mail: referred unit cannot edit the subject',W.doc('mail/m1').update(up('w@b.ly',{title:'غيره'})),0);
+ await T('mail: referred unit cannot refer it elsewhere',W.doc('mail/m1').update(up('w@b.ly',{units:['w','e'],vis:['w','e','gm']})),0);
+ await T('mail: another unit cannot touch it',E.doc('mail/m1').update(up('e@b.ly',{status:'info'})),0);
+ await T('mail: viewer of the unit cannot change it',WV.doc('mail/m1').update(up('wv@b.ly',{status:'info'})),0);
+ await T('mail: clerk edits and refers',CL.doc('mail/m1').update(up('clerk@b.ly',{units:['w','e'],vis:['w','e','gm'],note:'للإفادة'})),1);
+ await T('mail: the number never changes',CL.doc('mail/m1').update(up('clerk@b.ly',{seq:9,no:no('in',Y,9)})),0);
+ await T('mail: the registration date never changes',CL.doc('mail/m1').update(up('clerk@b.ly',{regDate:'2026-01-01'})),0);
+ await T('mail: change in another name refused',CL.doc('mail/m1').update({note:'x',updatedAt:'t3',updatedBy:'w@b.ly'}),0);
+ await T('mail: nobody deletes an entry',CL.doc('mail/m1').delete(),0);
+ await T('mail: not even the administrator deletes an entry',A.doc('mail/m1').delete(),0);
+ await T('mail: cancelling needs a reason',CL.doc('mail/m2').update(up('clerk@b.ly',{status:'cancelled'})),0);
+ await T('mail: referred unit cannot cancel',E.doc('mail/m2').update(up('e@b.ly',{status:'cancelled',cancelNote:'خطأ في القيد',log:[{a:1},{a:2}]})),0);
+ await T('mail: clerk cancels with a reason',CL.doc('mail/m2').update(up('clerk@b.ly',{status:'cancelled',cancelNote:'قُيّدت مرتين'})),1);
+ await T('mail: a cancelled entry is closed to the clerk',CL.doc('mail/m2').update(up('clerk@b.ly',{status:'info'})),0);
+ await T('mail: legal hold is for the administrator',CL.doc('mail/m1').update(up('clerk@b.ly',{hold:{by:'clerk@b.ly',ts:'t'}})),0);
+ await T('mail: administrator places a legal hold',A.doc('mail/m1').update(up('admin@b.ly',{hold:{by:'admin@b.ly',ts:'t'}})),1);
+ await T('mail: an entry under legal hold cannot be cancelled',CL.doc('mail/m1').update(up('clerk@b.ly',{status:'cancelled',cancelNote:'سبب كافٍ'})),0);
+ // confidential letters
+ const SM=(by,o)=>M(by,Object.assign({seq:3,no:no('in',Y,3),conf:'secret',units:[],vis:[],people:['boss@b.ly'],status:'todo',due:''},o||{}));
+ await T('mail: ordinary clerk cannot register a confidential letter',reg(CL,'s0',SM('clerk@b.ly'),true),0);
+ await T('mail: confidential letter must name people, not departments',reg(SEC,'s0',SM('sec@b.ly',{units:['w'],vis:['w','gm']}),true),0);
+ await T('mail: confidential clerk registers it',reg(SEC,'s1',SM('sec@b.ly'),true),1);
+ await T('mail: the named person reads it',BOSS.doc('mail/s1').get(),1);
+ await T('mail: the named person lists it',BOSS.collection('mail').where('people','array-contains','boss@b.ly').get(),1);
+ await T('mail: the ordinary clerk cannot read it',CL.doc('mail/s1').get(),0);
+ await T('mail: the general department cannot read it',G.doc('mail/s1').get(),0);
+ await T('mail: the named person acts on it',BOSS.doc('mail/s1').update(up('boss@b.ly',{status:'info',log:[{a:1},{a:2}]})),1);
+ await T('mail: the clerk cannot make it ordinary',SEC.doc('mail/s1').update(up('sec@b.ly',{conf:'normal',units:['w'],vis:['w','gm'],people:[]})),0);
+ // clerks are named by the administrator only
+ await T('mail: editor cannot name himself clerk',W.doc('config/mail').set({clerks:['w@b.ly'],secret:[]}),0);
+ await T('mail: administrator names the clerks',A.doc('config/mail').set({clerks:['clerk@b.ly'],secret:['sec@b.ly']}),1);
+ // scanned files follow their entry
+ await T('mail file: clerk uploads the scan of a new entry',CL.doc('files/MF1').set({name:'l.pdf',n:1,byEmail:'clerk@b.ly',scope:{k:'mail',id:'m1'}}),1);
+ await T('mail file: its chunk',CL.doc('files/MF1_0').set({d:'x'}),1);
+ await T('mail file: referred unit reads it',W.doc('files/MF1').get(),1);
+ await T('mail file: referred unit reads the chunk',W.doc('files/MF1_0').get(),1);
+ await T('mail file: a unit outside the referral cannot read it',BOSS.doc('files/MF1').get(),0);
+ await T('mail file: cannot be deleted once the entry exists',CL.doc('files/MF1').delete(),0);
+ await T('mail file: its access cannot be widened',CL.doc('files/MF1').update({scope:{k:'all'}}),0);
+ await T('mail file: scan of a confidential letter',SEC.doc('files/MF2').set({name:'s.pdf',n:1,byEmail:'sec@b.ly',scope:{k:'mail',id:'s1'}}),1);
+ await T('mail file: confidential scan hidden from the general department',G.doc('files/MF2').get(),0);
+ await T('mail file: confidential scan read by the named person',BOSS.doc('files/MF2').get(),1);
+ // text read from the scan
+ await T('mail text: clerk stores the text',CL.doc('mail_text/m1').set({t:'نص المراسلة',by:'clerk@b.ly',ts:TS}),1);
+ await T('mail text: referred unit reads it',W.doc('mail_text/m1').get(),1);
+ await T('mail text: outside unit cannot read it',BOSS.doc('mail_text/m1').get(),0);
+ await T('mail text: referred unit cannot write it',W.doc('mail_text/m1').set({t:'x',by:'w@b.ly',ts:TS}),0);
+ await T('mail text: confidential text hidden from the ordinary clerk',SEC.doc('mail_text/s1').set({t:'سري',by:'sec@b.ly',ts:TS}).then(()=>CL.doc('mail_text/s1').get()),0);
+ await T('mail text: text for a missing entry refused',CL.doc('mail_text/none').set({t:'x',by:'clerk@b.ly',ts:TS}),0);
+ await T('mail text: clerk marks the entry as read',CL.doc('mail/m1').update(up('clerk@b.ly',{ocr:1})),1);
+ // a work item linked to a letter with its own supporting document, and the signed copy of an approved report
+ {const TR=globalThis.__TR,FO=globalThis.__FO,bs={unit:'gm-fo-tr',path:['gm-fo','gm-fo-tr'],by:'tr@b.ly',byName:'TR',ts:TS,log:[]};
+  await T('link: work item linked to a letter with an attachment',TR.doc('duty_work/lk1').set({...bs,duty:3,tool:'log',title:'إعداد الرد',date:'2026-12-24',status:'done',note:'',mail:'m1',mailNo:no('in',Y,1),mailSec:false,attachments:[{id:'f9',name:'محضر.pdf'}],at:NOW()}),1);
+  await T('link: more than ten attachments refused',TR.doc('duty_work/lk2').set({...bs,duty:3,tool:'log',title:'x',date:'2026-12-24',status:'done',attachments:Array.from({length:11},(_,i)=>({id:'f'+i})),at:NOW()}),0);
+  await T('signed copy: the unit attaches it to its approved report',TR.doc('reports/gm-fo-tr_m_2026-11').update({signed:[{id:'f5',name:'موقّع.pdf'}],updatedAt:'t9'}),1);
+  await T('signed copy: nothing else in an approved report changes',TR.doc('reports/gm-fo-tr_m_2026-11').update({signed:[],notes:'تعديل',updatedAt:'t10'}),0);
+  await T('signed copy: another unit cannot attach it',W.doc('reports/gm-fo-tr_m_2026-11').update({signed:[{id:'f6'}],updatedAt:'t11'}),0);
+  await T('signed copy: only on an approved report',FO.doc('reports/gm-fo-tr_m_2026-10').update({signed:[{id:'f7'}],updatedAt:'t12'}),0);
+  await T('signed copy: at most five files',TR.doc('reports/gm-fo-tr_m_2026-11').update({signed:Array.from({length:6},(_,i)=>({id:'s'+i})),updatedAt:'t13'}),0);}}
 console.log(`PASS ${pass} FAIL ${fail}`);await env.cleanup();process.exit(fail?1:0);

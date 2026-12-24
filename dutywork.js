@@ -143,13 +143,20 @@ const HINT={
  app:['افتح التطبيق من هنا: ما تحفظه فيه يُسجَّل على هذه المهمة تلقائيًا، أو سجّل متابعة لما اطّلعت عليه.','Open the application from here: what you save there is logged on this duty automatically, or record a follow-up of what you reviewed.']};
 
 /* ---------- data ---------- */
-const entries=()=>[...W.list.values()];
+/* سجل «الوارد والصادر» يُقرأ من قسم البريد (mail.js): قيد لكل جهة أُحيلت إليها المراسلة. القيود القديمة التي نُقلت إلى البريد تُخفى هنا حتى لا تُحسب مرتين. */
+const MAIL=()=>window.__mail||null;
+const isMailId=id=>String(id||'').startsWith('mail:');
+const openMail=id=>{const m=MAIL(),k=String(id||'').replace(/^mail:/,'').split('|')[0];if(!m||!m.open(k))toast(tr('لا تملك صلاحية الاطلاع على هذه المراسلة، أو لم تعد متاحة','You may not see this letter, or it is no longer available'))};
+let _ent=null;
+const entries=()=>{if(_ent)return _ent;const own=[...W.list.values()];let mv=null,rows=[];try{const m=MAIL();if(m){mv=m.moved();rows=m.work()}}catch(e){}
+  return _ent=(mv&&mv.size?own.filter(e=>!(e.tool==='io'&&mv.has(e.id))):own).concat(rows)};
+function mailChanged(){_ent=null;reindex();D.refresh();if(window.__periodic)try{window.__periodic.changed()}catch(e){}}
 const dOf=e=>e.date||(e.ts||'').slice(0,10);
 const live=e=>e.k!=='item';                         // تعريف البيان المطلوب ليس «عملًا» بحد ذاته
-function reindex(){W.idx=new Map();W.list.forEach(e=>{if(!live(e))return;const k=e.unit+'|'+e.duty;W.idx.set(k,(W.idx.get(k)||0)+1)})}
+function reindex(){W.idx=new Map();entries().forEach(e=>{if(!live(e))return;const k=e.unit+'|'+e.duty;W.idx.set(k,(W.idx.get(k)||0)+1)})}
 function apply(qs,tag){qs.docChanges().forEach(ch=>{const id=ch.doc.id;if(ch.type==='removed'){const o=W.list.get(id);if(o){o._t.delete(tag);if(!o._t.size)W.list.delete(id)}}
     else{const prev=W.list.get(id);const t=prev?prev._t:new Set();t.add(tag);W.list.set(id,Object.assign({id,_t:t},ch.doc.data()))}});
-  W.loaded=true;W.err='';reindex();D.refresh();if(window.__periodic)try{window.__periodic.changed()}catch(e){}}
+  W.loaded=true;W.err='';_ent=null;reindex();D.refresh();if(window.__periodic)try{window.__periodic.changed()}catch(e){}}
 async function start(){
   await window.appRuntime.use('db');const m=me();if(!m||!FS())return;
   try{const r=await FS().collection('roles').doc(m.email).get();W.unit=(r.exists&&r.data().unit)||''}catch(e){}
@@ -164,7 +171,7 @@ async function start(){
 
 /* events: every recorded act on a duty inside [from,to] — work entries, department records, assignment moves */
 function events(units,from,to){const U=units instanceof Set?units:new Set(units),out=[],inR=d=>d&&d>=from&&d<=to;
-  W.list.forEach(e=>{if(!U.has(e.unit)||!live(e))return;const d=dOf(e);
+  entries().forEach(e=>{if(!U.has(e.unit)||!live(e))return;const d=dOf(e);
     if(inR(d))out.push({src:'work',id:e.id,unit:e.unit,duty:+e.duty||0,date:d,ts:e.ts||d,title:e.title||'',tool:e.tool,by:e.byName||e.by||'',st:e.status||''});
     (e.log||[]).forEach(l=>{const ld=(l.ts||'').slice(0,10);if(ld!==d&&inR(ld))out.push({src:'work',upd:1,id:e.id,unit:e.unit,duty:+e.duty||0,date:ld,ts:l.ts,title:e.title||'',tool:e.tool,by:l.name||l.by||'',st:e.status||''})})});
   (S.records||[]).forEach(r=>{if(!U.has(r.unit))return;const d=r.date||(r.createdAt||'').slice(0,10);if(inR(d))out.push({src:'rec',id:r.id,unit:r.unit,duty:+r.duty||0,date:d,ts:r.createdAt||d,title:r.title||'',tool:'rec',by:r.by||r.createdBy||'',st:r.status||''})});
@@ -247,7 +254,7 @@ function table(heads,rows,empty){return rows.length?`<div class="tablewrap dw-tw
 const trow=(e,cells)=>`<tr data-dw-edit="${esc(e.id)}" tabindex="0">${cells.map(c=>`<td>${c}</td>`).join('')}</tr>`;
 const dutyCell=e=>W.ui.allDuties?`<span class="num">${+e.duty||'—'}</span>`:null;
 function regTable(u,n,t){const R=rowsFor(u,n,t),dc=W.ui.allDuties,H=h=>dc?[tr('المهمة','Duty'),...h]:h,C=(e,c)=>trow(e,dc?[dutyCell(e),...c]:c),none=tr('لا يوجد عمل مسجّل هنا بعد','No work recorded here yet');
-  if(t==='log')return table(H([tr('التاريخ','Date'),tr('البند','Item'),tr('النوع','Type'),tr('الحالة','Status'),tr('المنفّذ','By')]),R.map(e=>C(e,[`<span class="num">${fd(dOf(e))}</span>`,`<b dir="auto">${esc(e.title)}</b>${e.ref?`<small class="dw-sub">${esc(e.ref)}</small>`:''}`,esc(e.cat||''),pill(ST.log,e.status),who(e)])),none);
+  if(t==='log')return table(H([tr('التاريخ','Date'),tr('البند','Item'),tr('النوع','Type'),tr('الحالة','Status'),tr('المنفّذ','By')]),R.map(e=>C(e,[`<span class="num">${fd(dOf(e))}</span>`,`<b dir="auto">${esc(e.title)}</b>${e.ref?`<small class="dw-sub">${esc(e.ref)}</small>`:''}${xtra(e)}`,esc(e.cat||''),pill(ST.log,e.status),who(e)])),none);
   if(t==='iss')return table(H([tr('الموضوع','Subject'),tr('التصنيف','Category'),tr('الجهة المعنية','Unit'),tr('المسؤول','Owner'),tr('الموعد','Due'),tr('الحالة','Status')]),R.map(e=>C(e,[`<b dir="auto">${esc(e.title)}</b>${e.urgent?` <span class="pill p-crit">${esc(tr('عاجل','Urgent'))}</span>`:''}`,esc(e.cat||''),unitName(e.about),esc(e.owner||''),e.due?`<span class="num ${issLate(e)?'dw-crit':''}">${fd(e.due)}</span>`:'—',pill(ST.iss,e.status)+(issLate(e)?` <span class="pill p-crit">${esc(tr('متأخر','Late'))}</span>`:'')])),none);
   if(t==='io')return table(H([tr('الاتجاه','Direction'),tr('الجهة','Party'),tr('الموضوع','Subject'),tr('المرجع','Ref.'),tr('التاريخ','Date'),tr('موعد الرد','Reply due'),tr('الحالة','Status')]),R.map(e=>C(e,[esc(e.dir==='out'?tr('صادر','Outgoing'):tr('وارد','Incoming')),`<span dir="auto">${esc(e.party||'')}</span>${e.oversight?` <span class="pill p-info">${esc(tr('رقابية','Oversight'))}</span>`:''}`,`<b dir="auto">${esc(e.title)}</b>`,esc(e.ref||''),`<span class="num">${fd(dOf(e))}</span>`,e.due?`<span class="num ${ioLate(e)?'dw-crit':''}">${fd(e.due)}</span>`:'—',pill(ST.io,e.status)+(ioLate(e)?` <span class="pill p-crit">${esc(tr('متأخر','Late'))}</span>`:'')])),none);
   if(t==='tgt')return table(H([tr('المؤشر','Indicator'),tr('الجهة','Unit'),tr('الفترة','Period'),tr('المستهدف','Target'),tr('المتحقق','Actual'),tr('نسبة التحقيق','Achieved'),tr('الانحراف','Deviation'),tr('السبب','Reason')]),R.map(e=>{const c=tgtCalc(e);return C(e,[`<b dir="auto">${esc(e.title)}</b>${e.product?`<small class="dw-sub">${esc(e.product)}</small>`:''}`,unitName(e.about||e.unit),`<span class="num">${esc(e.period||'')}</span>`,`<span class="num">${nf(e.target)}</span> <small>${esc(e.uom||'')}</small>`,c.actual==null?`<span class="muted">${esc(c.srcNote||tr('لم يُسجَّل بعد','not recorded yet'))}</span>`:`<span class="num">${nf(c.actual)}</span>${c.srcNote?`<small class="dw-sub">${esc(c.srcNote)}</small>`:''}`,c.pct==null?'—':`<span class="pill ${c.pct>=100?'p-ok':c.pct>=85?'p-warn':'p-crit'} num">${c.pct}%</span>`,c.dev==null?'—':`<span class="num ${c.dev<0?'dw-crit':''}">${c.dev>0?'+':''}${nf(c.dev)}</span>`,`<span dir="auto">${esc(e.reason||'')}</span>`])}),none);
@@ -258,7 +265,7 @@ function regTable(u,n,t){const R=rowsFor(u,n,t),dc=W.ui.allDuties,H=h=>dc?[tr('�
      table(H([tr('البيان المطلوب','Required item'),tr('المُرسِل','Sender'),tr('الدورية','Frequency'),tr('الفترة','Period'),tr('الموعد','Due'),tr('الحالة','Status'),'']),items.map(e=>{const s=itemState(e);return C(e,[`<b dir="auto">${esc(e.title)}</b>`,e.about?unitName(e.about):esc(e.party||''),esc(tr(...(PER[e.freq]||PER.m))),`<span class="num">${esc(periodLabel(s.p))}</span>`,`<span class="num">${fd(s.due)}</span>`,pill(DST,s.st)+(s.r?`<small class="dw-sub">${fd(dOf(s.r))} · ${esc(s.r.sender||'')}</small>`:''),canEdit(e.unit)&&!s.r?`<button type="button" class="btn sm" data-dw-rcv="${esc(e.id)}">${esc(tr('تسجيل استلام','Register receipt'))}</button>`:''])}),tr('لم تُعرَّف بيانات مطلوبة بعد. أضف البيان المطلوب أولًا ثم سجّل استلامه.','No required items defined yet. Add the required item first, then register its receipt.'))+
      `<h3 class="section-title" style="margin-top:16px">${esc(tr('سجل الاستلام','Receipt log'))} <small>${rc.length}</small></h3>`+
      table(H([tr('تاريخ الورود','Received'),tr('البيان','Item'),tr('الفترة','Period'),tr('المُرسِل','Sender'),tr('في الموعد','On time'),tr('المراجعة','Review'),tr('سجّله','By')]),rc.map(e=>{const it=W.list.get(e.item),due=it?itemDue(it,e.pfrom||dOf(e)).due:'';return C(e,[`<span class="num">${fd(dOf(e))}</span>`,`<b dir="auto">${esc(e.title)}</b>`,`<span class="num">${esc(e.period||'')}</span>`,esc(e.sender||''),due?(dOf(e)<=due?`<span class="pill p-ok">${esc(tr('نعم','Yes'))}</span>`:`<span class="pill p-warn">${esc(tr('متأخر','Late'))}</span>`):'—',pill(ST.rcv,e.status),who(e)])}),tr('لا يوجد استلام مسجّل بعد','No receipt registered yet'))}
-  return table(H([tr('التاريخ','Date'),tr('البند','Item'),tr('النوع','Type'),tr('المنفّذ','By')]),R.map(e=>C(e,[`<span class="num">${fd(dOf(e))}</span>`,`<b dir="auto">${esc(e.title)}</b>${e.note?`<small class="dw-sub" dir="auto">${esc(e.note)}</small>`:''}`,esc(e.k==='app'?tr('حُفظ من التطبيق','Saved in the app'):tr('متابعة','Follow-up')),who(e)])),none)}
+  return table(H([tr('التاريخ','Date'),tr('البند','Item'),tr('النوع','Type'),tr('المنفّذ','By')]),R.map(e=>C(e,[`<span class="num">${fd(dOf(e))}</span>`,`<b dir="auto">${esc(e.title)}</b>${e.note?`<small class="dw-sub" dir="auto">${esc(e.note)}</small>`:''}${xtra(e)}`,esc(e.k==='app'?tr('حُفظ من التطبيق','Saved in the app'):tr('متابعة','Follow-up')),who(e)])),none)}
 function page(){const x=DT.ui.tool;if(!x)return '';const {u,n,t}=x,T=TOOLS[t],o=ORG_BY.get(u),d=dutiesOf(u)[n-1];if(!T||!o)return '';
   const ed=canEdit(u),R=inScope(u)?rowsFor(u,n,t):[],isApp=T.kind==='app';
   const k=(v,l,c='')=>`<div class="${c}"><b class="num">${v}</b><span>${esc(l)}</span></div>`;
@@ -283,11 +290,22 @@ function field(f,v){const [k,ar,en,type,o={}]=f,id='dw-f-'+k,lab=`<label for="${
   if(type==='unit')return `<div class="${cls}">${lab}<select id="${id}">${unitOpts(v)}</select></div>`;
   if(type==='textarea')return `<div class="${cls}">${lab}<textarea id="${id}" maxlength="4000">${esc(v)}</textarea></div>`;
   return `<div class="${cls}">${lab}<input id="${id}" type="${type}" value="${esc(v)}" ${type==='number'?'step="any"':''} ${type==='text'?'maxlength="300"':''}></div>`}
+/* ربط بند العمل بمراسلة مقيَّدة في البريد، وإرفاق مستند إثبات للبند نفسه (محضر، كشف موقَّع). المراسلة الرسمية تُقيَّد في البريد ولا تُرفق هنا. */
+const attScope=u=>()=>({k:'units',u:[...pathOf(u),'gm','board']});
+const mailList=()=>{const m=MAIL();return m?[...m.M.list.values()].filter(d=>d.status!=='cancelled'):[]};
+const mailOpts=id=>`<datalist id="${id}">${mailList().map(d=>`<option value="${esc(d.no)}">${esc(d.conf==='secret'?tr('سري','Confidential'):d.title||'')}</option>`).join('')}</datalist>`;
+function linkOf(no){no=String(no||'').trim();if(!no)return {o:{mail:null,mailNo:null,mailSec:null}};const k=normNo(no),d=mailList().find(x=>normNo(x.no)===k);
+  if(!d)return {err:tr('لا يوجد في البريد الذي تراه قيد بهذا الرقم. اختر الرقم من القائمة.','No entry with this number in the mail you can see. Choose the number from the list.')};
+  return {o:{mail:d.id,mailNo:d.no,mailSec:d.conf==='secret'}}}
+function linkFields(e,u,ed){if(!MAIL()&&!window.ATT)return '';
+  return `${MAIL()?`<div class="dw-form dw-lk"><div class="field full"><label for="dw-f-mailNo">${esc(tr('مراسلة مرتبطة (رقم القيد في البريد، اختياري)','Linked letter (mail entry number, optional)'))}</label><input id="dw-f-mailNo" type="text" list="dw-mails" maxlength="40" autocomplete="off" value="${esc(e.mailNo||'')}" placeholder="${esc(tr('مثال: وارد/2027/0012','e.g. وارد/2027/0012'))}">${mailOpts('dw-mails')}</div></div>`:''}
+   ${window.ATT?`<div class="dw-lk"><label class="dw-lkl">${esc(tr('مستند إثبات للبند (اختياري): محضر أو كشف موقَّع. المراسلة الرسمية ذات الرقم تُقيَّد في قسم البريد وتُربط من الخانة أعلاه.','Supporting document for the item (optional): minutes or a signed sheet. An official numbered letter is registered in the mail section and linked from the box above.'))}</label>${ATT.field('dw',e.attachments||[],{reset:true,readonly:!ed,name:e.title||tr('بند عمل','work item'),scope:attScope(u)})}</div>`:''}`}
+function xtra(e){const n=(e.attachments||[]).length;return (e.mailNo?`<small class="dw-sub"><button type="button" class="dw-ml" data-dw-mail="${esc(e.mail||'')}">${esc(tr('مراسلة','Letter'))} <span class="num">${esc(e.mailNo)}</span>${e.mailSec?' · '+esc(tr('سري','Confidential')):''}</button></small>`:'')+(n?`<small class="dw-sub">${esc(tr('مرفقات','Attachments'))}: <span class="num">${n}</span></small>`:'')}
 function form(spec,e,ctx){const isNew=!e.id,ed=canEdit(ctx.u),T=TOOLS[ctx.t],d=dutiesOf(ctx.u)[ctx.n-1];
   const title=ctx.spec==='rcv'?tr('تسجيل استلام','Register receipt'):ctx.spec==='follow'?tr('تسجيل متابعة','Record a follow-up'):isNew?tr(...((T&&T.add)||['بند جديد','New item'])):tr('تفاصيل البند','Item details');
   const meta=isNew?'':`<p class="dw-meta">${esc(tr('سجّله','Recorded by'))}: <b>${who(e)}</b> · <span class="num" dir="ltr">${esc((e.ts||'').slice(0,16).replace('T',' '))}</span>${e.updatedAt?` · ${esc(tr('آخر تعديل','last edit'))}: <span class="num" dir="ltr">${esc(e.updatedAt.slice(0,16).replace('T',' '))}</span>`:''}</p>`;
   modal(title,`<p class="dw-fd"><b>${esc(uTitle(ctx.u))}</b>${d?` · ${esc(tr('المهمة','Duty'))} ${ctx.n}: ${esc(dutyTag(d))}`:''}${ctx.head?`<br><span dir="auto">${esc(ctx.head)}</span>`:''}</p>
-    <fieldset ${ed?'':'disabled'}><div class="dw-form">${REG[spec].map(f=>field(f,e[f[0]])).join('')}</div></fieldset>${meta}<div id="f-err" class="err" role="alert"></div>`,
+    <fieldset ${ed?'':'disabled'}><div class="dw-form">${REG[spec].map(f=>field(f,e[f[0]])).join('')}</div>${spec!=='io'?linkFields(e,ctx.u,ed):''}</fieldset>${meta}<div id="f-err" class="err" role="alert"></div>`,
    `${ed?`<button type="submit" class="btn primary" data-dw="save">${esc(tr('حفظ','Save'))}</button>`:''}<button type="button" class="btn" data-act="close-dlg">${esc(tr('إغلاق','Close'))}</button>${!isNew&&(isAdmin()||(ed&&e.by===(me()||{}).email))?`<button type="button" class="btn danger" data-dw="del" style="margin-inline-start:auto">${esc(tr('حذف','Delete'))}</button>`:''}`);
   W.form={spec,e,ctx}}
 function collect(spec){const o={};let bad='';REG[spec].forEach(([k,ar,en,type,op={}])=>{let v=val('dw-f-'+k);
@@ -300,6 +318,8 @@ async function save(){const F=W.form;if(!F)return;const err=document.getElementB
   if(F.spec==='tgt'&&!/^\d{4}-\d{2}$/.test(o.period)){err.textContent=tr('اختر شهر الفترة.','Choose the period month.');return}
   if(F.spec==='tgt'&&o.src==='sales')o.actual=null;
   if(F.spec==='io'&&o.repliedAt&&o.status==='open')o.status='replied';
+  if(F.spec!=='io'){if(document.getElementById('dw-f-mailNo')){const r=linkOf(val('dw-f-mailNo'));if(r.err){err.textContent=r.err;return}Object.assign(o,r.o)}
+    if(window.ATT&&document.querySelector('#dlg [data-att="dw"]'))o.attachments=await ATT.val('dw','f-err')}
   try{if(F.e.id){const old=F.e,upd={updatedAt:now,updatedBy:m.email||''};Object.keys(o).forEach(k=>{upd[k]=o[k]===null?DEL():o[k]});
       const act=o.status&&o.status!==old.status?'status:'+o.status:'edit';upd.log=[...(old.log||[]).slice(-150),{ts:now,by:m.email||'',name:m.name||'',act}];
       if((o.status==='done'||o.status==='dropped'||o.status==='closed'||o.status==='replied')&&!old.closedAt)upd.closedAt=now;
@@ -307,8 +327,8 @@ async function save(){const F=W.form;if(!F)return;const err=document.getElementB
     else{const doc=Object.assign({},F.base||{},o,{unit:F.ctx.u,path:pathOf(F.ctx.u),duty:+F.ctx.n||0,tool:F.ctx.t,by:m.email||'',byName:m.name||'',ts:now,at:firebase.firestore.FieldValue.serverTimestamp(),log:[]});
       Object.keys(doc).forEach(k=>{if(doc[k]===null||doc[k]===undefined)delete doc[k]});await col.doc(uid('w')).set(doc)}
     dlg.close();W.form=null;toast(tr('تم الحفظ وسُجِّل العمل على المهمة','Saved and logged on the duty'))}catch(e){err.textContent=errMsg(e)}}
-function newEntry(){const x=DT.ui.tool;if(!x||!canEdit(x.u))return;const spec=x.t;if(!REG[spec])return;W.form=null;form(spec,{k:spec==='dat'?'item':undefined},{u:x.u,n:x.n,t:x.t,spec});W.form.base=spec==='dat'?{k:'item'}:{}}
-function editEntry(id){const e=W.list.get(id);if(!e)return;const spec=e.tool==='dat'?(e.k==='rcv'?'rcv':'dat'):REG[e.tool]?e.tool:'follow';
+function newEntry(){const x=DT.ui.tool;if(!x||!canEdit(x.u))return;if(x.t==='io'&&MAIL()){if(S.mail)S.mail.ui.unit='';go('mail');toast(tr('الوارد والصادر يُقيَّد في قسم البريد: اختر «قيد وارد» أو «قيد صادر»','Incoming and outgoing mail is registered in the mail section: choose “Register incoming” or “Register outgoing”'));return}const spec=x.t;if(!REG[spec])return;W.form=null;form(spec,{k:spec==='dat'?'item':undefined},{u:x.u,n:x.n,t:x.t,spec});W.form.base=spec==='dat'?{k:'item'}:{}}
+function editEntry(id){if(isMailId(id)){openMail(id);return}const e=W.list.get(id);if(!e)return;const spec=e.tool==='dat'?(e.k==='rcv'?'rcv':'dat'):REG[e.tool]?e.tool:'follow';
   form(spec,e,{u:e.unit,n:+e.duty||0,t:e.tool,spec,head:e.k==='rcv'?e.title:e.k==='app'?tr('حُفظ تلقائيًا من التطبيق','Saved automatically from the application'):''})}
 function receipt(itemId){const it=W.list.get(itemId);if(!it||!canEdit(it.unit))return;const s=itemState(it);
   form('rcv',{sender:it.about?uTitle(it.about):(it.party||'')},{u:it.unit,n:+it.duty||0,t:'dat',spec:'rcv',head:it.title+' · '+periodLabel(s.p)});
@@ -320,7 +340,7 @@ function exportX(){const x=DT.ui.tool;if(!x)return;const R=rowsFor(x.u,x.n,x.t),
     const add=(k,a,en)=>{if(e[k]!=null&&e[k]!=='')r[L(a,en)]=typeof e[k]==='boolean'?(e[k]?L('نعم','Yes'):L('لا','No')):e[k]};
     add('cat','التصنيف','Category');add('party','الجهة الخارجية','Party');add('ref','المرجع','Reference');add('period','الفترة','Period');add('product','المنتج','Product');add('uom','وحدة القياس','UoM');add('target','المستهدف','Target');
     if(e.tool==='tgt'){const c=tgtCalc(e);if(c.actual!=null)r[L('المتحقق','Actual')]=c.actual;if(c.pct!=null)r[L('نسبة التحقيق %','Achieved %')]=c.pct}else add('actual','المتحقق','Actual');
-    add('qty','الكمية','Quantity');add('value','القيمة','Value');add('owner','المسؤول','Owner');add('due','الموعد','Due');add('repliedAt','تاريخ الرد','Replied on');add('sender','المُرسِل','Sender');add('reason','سبب الانحراف','Reason');add('note','ملاحظات','Notes');
+    add('qty','الكمية','Quantity');add('value','القيمة','Value');add('owner','المسؤول','Owner');add('due','الموعد','Due');add('repliedAt','تاريخ الرد','Replied on');add('sender','المُرسِل','Sender');add('mailNo','مراسلة مرتبطة','Linked letter');add('reason','سبب الانحراف','Reason');add('note','ملاحظات','Notes');
     if(e.about)r[L('الجهة المعنية','Unit concerned')]=uTitle(e.about);const st=(ST[e.k==='rcv'?'rcv':e.tool]||{})[e.status];if(st)r[L('الحالة','Status')]=tr(st[0],st[1]);
     r[L('المنفّذ','By')]=e.byName||e.by||'';r[L('وقت التسجيل','Recorded at')]=(e.ts||'').slice(0,16).replace('T',' ');return r});
   saveXlsx([[tLabel(x.t).slice(0,28),rows]],tLabel(x.t)+'-'+uTitle(x.u)+'-'+TODAY_ISO+'.xlsx')}
@@ -362,10 +382,11 @@ async function cfgSave(){const heads={},regions={},sp=v=>v.split(/[،,]/).map(x=
     const cx=window.__cx;if(cx&&cx.rebuildSlices)cx.load('sales').then(()=>cx.rebuildSlices(true)).then(n=>{if(n)toast(tr('حُدّثت شرائح مبيعات المناطق','Region sales slices updated'))}).catch(e=>console.warn('dutywork slices',e))}catch(e){document.getElementById('f-err').textContent=errMsg(e)}}
 
 /* ---------- events ---------- */
-function goEntry(id){const e=W.list.get(id);if(!e)return;const gr=document.getElementById('gres');if(gr)gr.hidden=true;const t=e.tool;DT.ui.tool={u:e.unit,n:+e.duty||0,t};DT.ui.tab='guide';DT.ui.unit=e.unit;W.ui.allDuties=!(+e.duty);if(S.view!=='duties')go('duties');else render();setTimeout(()=>editEntry(id),60)}
+function goEntry(id){if(isMailId(id)){const gr0=document.getElementById('gres');if(gr0)gr0.hidden=true;openMail(id);return}const e=W.list.get(id);if(!e)return;const gr=document.getElementById('gres');if(gr)gr.hidden=true;const t=e.tool;DT.ui.tool={u:e.unit,n:+e.duty||0,t};DT.ui.tab='guide';DT.ui.unit=e.unit;W.ui.allDuties=!(+e.duty);if(S.view!=='duties')go('duties');else render();setTimeout(()=>editEntry(id),60)}
 document.addEventListener('click',async e=>{
   const op=e.target.closest('[data-dw-open]');if(op){e.preventDefault();const [u,n,t]=op.dataset.dwOpen.split('|');openTool(u,+n,t);return}
   const gw=e.target.closest('[data-dw-go]');if(gw){e.preventDefault();goEntry(gw.dataset.dwGo);return}
+  const ml=e.target.closest('[data-dw-mail]');if(ml){e.preventDefault();e.stopPropagation();openMail(ml.dataset.dwMail);return}
   const rc=e.target.closest('[data-dw-rcv]');if(rc){e.preventDefault();e.stopPropagation();receipt(rc.dataset.dwRcv);return}
   const ed=e.target.closest('tr[data-dw-edit]');if(ed&&!e.target.closest('button,a,input')){editEntry(ed.dataset.dwEdit);return}
   const b=e.target.closest('[data-dw]');if(!b)return;const k=b.dataset.dw;
@@ -406,6 +427,7 @@ document.addEventListener('keydown',e=>{if(e.key!=='Enter')return;const t=e.targ
 .dw-th .dw-hint{margin-top:8px;padding:8px 10px;border-radius:8px;background:var(--info-soft);color:var(--ink);font-size:12.5px}
 .dw-all{display:inline-flex;align-items:center;gap:6px;font-size:12.5px;color:var(--muted)}.dw-q{margin-inline-start:auto;max-width:220px;min-width:120px;flex:1;padding:6px 10px;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--ink);font:inherit}
 .dw-tw{margin-top:12px}.dw-tw tr[data-dw-edit]{cursor:pointer}.dw-tw tr[data-dw-edit]:hover td,.dw-tw tr[data-dw-edit]:focus-visible td{background:var(--accent-soft)}.dw-sub{display:block;color:var(--muted);font-size:11.5px}.dw-crit{color:var(--crit)}
+.dw-lk{margin-top:10px}.dw-lkl{display:block;font-size:12px;color:var(--muted);margin-bottom:6px}.dw-ml{all:unset;cursor:pointer;color:var(--accent)}.dw-ml:hover{text-decoration:underline}
 .dw-tot td{font-weight:800;background:var(--surface2)}.dw-empty{margin-top:12px}
 .dw-form{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 14px}.dw-form .full{grid-column:1/-1}.dw-fd{margin:0 0 10px;padding:8px 10px;border-radius:8px;background:var(--surface2);border:1px solid var(--line2);font-size:12.5px}.dw-meta{margin:10px 0 0;color:var(--muted);font-size:12px}
 #dlg fieldset[disabled] input,#dlg fieldset[disabled] select,#dlg fieldset[disabled] textarea{opacity:.85}
@@ -416,6 +438,6 @@ document.addEventListener('keydown',e=>{if(e.key!=='Enter')return;const t=e.targ
 @media print{.dw-ctx,.dw-tools,.dw-board .dt-acts{display:none!important}}
 `;document.head.appendChild(st)})();
 
-window.__dw={note,W,TOOLS,ST,DST,PER,REG,pathOf,under,inScope,canEdit,period,prevPeriod,nextPeriod,periodLabel,mName,addD,events,entries,dOf,live,plan,toolsOf,tLabel,issLate,ioLate,itemState,lateItems,salesFor,regionOf,WIDE,tgtCalc,nf,goEntry,openTool,ic};
+window.__dw={mailChanged,linkOf,mailOpts,attScope,xtra,isMailId,openMail,note,W,TOOLS,ST,DST,PER,REG,pathOf,under,inScope,canEdit,period,prevPeriod,nextPeriod,periodLabel,mName,addD,events,entries,dOf,live,plan,toolsOf,tLabel,issLate,ioLate,itemState,lateItems,salesFor,regionOf,WIDE,tgtCalc,nf,goEntry,openTool,ic};
 start();
 })();
