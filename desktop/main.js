@@ -2,9 +2,10 @@
 /* Desktop shell for the sales system. It opens the live system (GitHub Pages) in its own window, so the app is
    always the latest version with no reinstall, and the service worker from the site keeps it working offline.
    Firebase sign-in works because the page still runs on its real, authorised origin. */
-const { app, BrowserWindow, Menu, shell, session, dialog } = require('electron');
+const { app, BrowserWindow, Menu, shell, session, dialog, ipcMain } = require('electron');
 const path = require('node:path');
 const fs = require('node:fs');
+const scanner = require('./scanner');
 
 // BREGA_APP_URL is honoured only when running from source (npm start), for local testing; the installed app ignores it.
 const APP_URL = (!app.isPackaged && process.env.BREGA_APP_URL) || 'https://melmzughi-svg.github.io/Al-brega-Sells-Company/';
@@ -56,7 +57,7 @@ function createWindow() {
   win = new BrowserWindow({
     x: s.x, y: s.y, width: s.width || 1360, height: s.height || 860, minWidth: 900, minHeight: 600,
     title: 'منظومة المبيعات - البريقة', icon: ICON, backgroundColor: '#0b3168', show: false, autoHideMenuBar: true,
-    webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true, spellcheck: false }
+    webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true, spellcheck: false, preload: path.join(__dirname, 'preload.js') }
   });
   if (s.maximized) win.maximize();
   win.once('ready-to-show', () => win.show());
@@ -116,6 +117,12 @@ app.whenReady().then(() => {
   });
   session.defaultSession.setPermissionCheckHandler((wc, permission, origin) =>
     ['media', 'notifications', 'clipboard-sanitized-write', 'fullscreen'].includes(permission) && origin === APP_ORIGIN);
+  // Scanning from the connected scanner: only the main frame of the system itself may ask for it.
+  ipcMain.handle('scanner:scan', (e, opts) => {
+    const f = e.senderFrame;
+    if (!win || e.sender !== win.webContents || !f || f !== win.webContents.mainFrame || !isAppUrl(f.url)) return { ok: false, error: 'denied' };
+    return scanner.scan(opts);
+  });
   app.on('web-contents-created', (e, wc) => wireContents(wc));
   buildMenu();
   createWindow();

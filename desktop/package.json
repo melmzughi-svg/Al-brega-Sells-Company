@@ -1,7 +1,7 @@
 {
   "name": "brega-sales-desktop",
   "productName": "منظومة المبيعات - البريقة",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "description": "نسخة سطح المكتب لمنظومة الإدارة العامة للمبيعات والشؤون التجارية - شركة البريقة لتسويق النفط",
   "author": "Brega Oil Marketing Company",
   "license": "UNLICENSED",
@@ -22,7 +22,7 @@
     "executableName": "BregaSales",
     "copyright": "Brega Oil Marketing Company",
     "directories": { "output": "dist", "buildResources": "build" },
-    "files": ["main.js", "offline.html", "build/icon.png"],
+    "files": ["main.js", "preload.js", "scanner.js", "offline.html", "build/icon.png"],
     "win": {
       "icon": "build/icon.png",
       "target": [

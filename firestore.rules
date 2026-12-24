@@ -33,6 +33,21 @@ service cloud.firestore {
     function followUp() { return hasRole() && myUnit() in ['gm-fo', 'gm-fo-ip']; }
     function salesReader() { return followUp() || mine('w') || mine('e'); }
 
+    // البريد الصادر والوارد: موظفو البريد والمخوّلون بالسري في config/mail (يحددهم مدير النظام).
+    // من يرى المراسلة: العادية تراها الإدارات المحال إليها وما فوقها (vis) وموظفو البريد، والسرية يراها المسمَّون فيها (people) فقط.
+    // من قيّدها يراها دائمًا، ومدير النظام يرى الكل. السرية تُحفظ بـ vis فارغة والعادية بـ people فارغة، فتبقى الاستعلامات مطابقة للقاعدة.
+    function mailCfg() { return /databases/$(database)/documents/config/mail; }
+    // دوال خفيفة تُستدعى بعد التحقق من hasRole() مرة واحدة، حتى تبقى القاعدة ضمن حد التقييم في Firestore
+    function rd() { return get(rolePath()).data; }
+    function admR() { return rd().role == 'admin' && strongAdmin(); }
+    function unitR() { return rd().get('unit', ''); }
+    function canWriteR() { return rd().role == 'editor' || admR(); }
+    function clerkR(list) { return exists(mailCfg()) && me() in get(mailCfg()).data.get(list, []); }
+    function mailSeesR(m) { return admR() || m.get('by', '') == me() || me() in m.get('people', [])
+      || (unitR() != '' && unitR() in m.get('vis', [])) || (m.get('conf', '') == 'normal' && clerkR('clerks')); }
+    function mailSees(m) { return hasRole() && mailSeesR(m); }
+    function mailDoc(mid) { return /databases/$(database)/documents/mail/$(mid); }
+
     // الصلاحيات: يقرأ كل مستخدم صلاحيته، ويديرها مدير النظام دون أن يتمكن من إزالة نفسه أو تخفيض صلاحيته (حماية من إقفال النظام)
     match /roles/{email} {
       function validRole() { return request.resource.data.role in ['admin', 'editor', 'viewer']
@@ -206,6 +221,7 @@ service cloud.firestore {
     //   {k:'meeting', id}    الاجتماعات المغلقة: من يرى الاجتماع نفسه الآن (المنشئ والمدعوون ومدير النظام)
     //   {k:'esign', id}      مستند مرسل للتوقيع: مرسله وموقّعوه ومدير النظام، والمخوّلون بالختم بعد اكتمال التوقيعات.
     //                        بعد الإرسال لا يُحذف الملف ولا تُغيَّر صلاحيته إلا بيد مدير النظام (حتى لا يُستبدل ما وُقّع عليه)
+    //   {k:'mail', id}       صورة مراسلة في سجل البريد: يراها من يرى قيدها. بعد حفظ القيد لا تُحذف ولا تُغيَّر صلاحيتها إلا بيد مدير النظام
     // رافع الملف يراه دائمًا. الملفات القديمة بلا scope تبقى كما كانت حتى يختمها مدير النظام (تحدث تلقائيًا عند دخوله).
     match /files/{id} {
       function isChunk() { return id.matches('^[^_]+_[0-9]+$'); }
@@ -217,18 +233,20 @@ service cloud.firestore {
       function esignOk(eid) { return isAdmin() || get(esignDoc(eid)).data.get('createdBy', '') == me()
         || me() in get(esignDoc(eid)).data.get('signerEmails', [])
         || (stampKeeper() && get(esignDoc(eid)).data.get('status', '') == 'signed'); }
-      function esignLocked(m) { return 'scope' in m && m.scope.k == 'esign' && exists(esignDoc(m.scope.id))
-        && get(esignDoc(m.scope.id)).data.get('status', '') != 'draft'; }
+      function esignLocked(m) { return 'scope' in m && ((m.scope.k == 'esign' && exists(esignDoc(m.scope.id))
+        && get(esignDoc(m.scope.id)).data.get('status', '') != 'draft') || (m.scope.k == 'mail' && exists(mailDoc(m.scope.id)))); }
+      function mailOk(mid) { return admR() || (exists(mailDoc(mid)) && mailSeesR(get(mailDoc(mid)).data)); }
       function canSee(m) { return hasRole() && (m.get('byEmail', '') == me()
         || !('scope' in m)
         || m.scope.k == 'all'
         || (m.scope.k == 'units' && (isAdmin() || (myUnit() != '' && myUnit() in m.scope.u)))
         || (m.scope.k == 'meeting' && meetingOk(m.scope.id))
-        || (m.scope.k == 'esign' && esignOk(m.scope.id))); }
+        || (m.scope.k == 'esign' && esignOk(m.scope.id))
+        || (m.scope.k == 'mail' && mailOk(m.scope.id))); }
       function validScope(d) { return 'scope' in d && d.scope is map && d.scope.keys().hasOnly(['k', 'u', 'id'])
         && ((d.scope.k == 'all')
           || (d.scope.k == 'units' && d.scope.u is list && d.scope.u.size() <= 60)
-          || (d.scope.k in ['meeting', 'esign'] && d.scope.id is string && d.scope.id.size() > 0 && d.scope.id.size() <= 100)); }
+          || (d.scope.k in ['meeting', 'esign', 'mail'] && d.scope.id is string && d.scope.id.size() > 0 && d.scope.id.size() <= 100)); }
       function parentOwner() { return metaOf().get('byEmail', '') == me(); }
       allow get: if isChunk() ? canSee(metaOf()) : canSee(resource.data);
       allow list: if isAdmin();
@@ -428,7 +446,7 @@ service cloud.firestore {
       function validW() { return d().keys().hasOnly(['unit', 'path', 'duty', 'tool', 'k', 'title', 'date', 'status', 'note', 'cat', 'urgent', 'about',
           'owner', 'due', 'ref', 'period', 'pfrom', 'src', 'product', 'uom', 'target', 'actual', 'reason', 'party', 'freq', 'dueDay', 'item',
           'sender', 'dir', 'oversight', 'repliedAt', 'qty', 'value', 'link', 'srcInfo', 'by', 'byName', 'ts', 'at', 'updatedAt', 'updatedBy',
-          'closedAt', 'log'])
+          'closedAt', 'log', 'mail', 'mailNo', 'mailSec', 'attachments'])
         && d().unit is string && d().unit.size() > 0 && d().unit.size() <= 40 && pathOk(d().path, d().unit)
         && d().duty is int && d().duty >= 0 && d().duty <= 200
         && d().tool in ['log', 'iss', 'tgt', 'dat', 'io', 'bud', 'ctr', 'needs', 'cs', 'dir', 'esign', 'fuel', 'debt', 'sms', 'sales', 'trf']
@@ -438,7 +456,9 @@ service cloud.firestore {
         && short('sender') && short('srcInfo') && short('about') && short('byName') && short('status') && short('date') && short('due')
         && d().get('target', 0) is number && d().get('actual', 0) is number && d().get('qty', 0) is number
         && d().get('value', 0) is number && d().get('dueDay', 0) is number
-        && d().get('link', {}).size() <= 2 && d().get('log', []).size() <= 200; }
+        && d().get('link', {}).size() <= 2 && d().get('log', []).size() <= 200
+        && str(d(), 'mail', 100) && str(d(), 'mailNo', 40) && d().get('mailSec', false) is bool
+        && d().get('attachments', []) is list && d().get('attachments', []).size() <= 10; }
       // من يكتب في الجهة u: مدير النظام، أو محرر الإدارة العامة، أو محرر الجهة نفسها أو جهة فوقها
       function writes(u) { return hasRole() && ((role() == 'editor' && (myUnit() == 'gm' || (myUnit() != '' && (u == myUnit() || (u >= myUnit() + '-' && u < myUnit() + '.')))))
         || (role() == 'admin' && strongAdmin())); }
@@ -469,12 +489,12 @@ service cloud.firestore {
       function ch() { return d().diff(o()).affectedKeys(); }
       function validR() { return d().keys().hasOnly(['unit', 'path', 'kind', 'period', 'from', 'to', 'status', 'notes', 'obstacles', 'recs', 'snap', 'by',
           'byName', 'createdAt', 'updatedAt', 'submittedAt', 'reviewedBy', 'reviewedByName', 'reviewedAt', 'approvedBy', 'approvedByName',
-          'approvedAt', 'returnNote', 'log'])
+          'approvedAt', 'returnNote', 'log', 'signed'])
         && d().kind in ['d', 'w', 'm', 'y'] && d().period.size() >= 4 && d().period.size() <= 10
         && id == d().unit + '_' + d().kind + '_' + d().period
         && d().get('notes', '').size() <= 6000 && d().get('obstacles', '').size() <= 6000 && d().get('recs', '').size() <= 6000
         && d().get('returnNote', '').size() <= 1000 && d().get('snap', '') is string && d().get('snap', '').size() <= 900000
-        && d().log is list && d().log.size() <= 60; }
+        && d().log is list && d().log.size() <= 60 && d().get('signed', []) is list && d().get('signed', []).size() <= 5; }
       function sameCore() { return d().unit == o().unit && d().path == o().path && d().kind == o().kind && d().period == o().period
         && d().by == o().by && d().get('createdAt', '') == o().get('createdAt', ''); }
       allow read: if hasRole() && (myUnit() in ['gm', 'board'] || (myUnit() != '' && myUnit() in resource.data.path) || adm());
@@ -494,10 +514,107 @@ service cloud.firestore {
           && ((d().status == 'approved' && d().approvedBy == me()
               && ch().hasOnly(['status', 'approvedBy', 'approvedByName', 'approvedAt', 'updatedAt', 'log']))
             || (d().status == 'draft' && ch().hasOnly(['status', 'returnNote', 'updatedAt', 'log']))))
+        // النسخة الورقية الموقَّعة: تُرفق بالتقرير المعتمد دون تغيير أي شيء آخر فيه
+        || (o().status == 'approved' && d().status == 'approved' && writes(o().unit) && ch().hasOnly(['signed', 'updatedAt']))
         // إلغاء الاعتماد: مدير النظام فقط، ولا يغيّر شيئًا غير الحالة والسبب
         || (o().status == 'approved' && adm() && d().status == 'draft' && d().get('returnNote', '').size() > 0
           && ch().hasOnly(['status', 'returnNote', 'updatedAt', 'log'])));
       allow delete: if hasRole() && o().status == 'draft' && (adm() || (ed() && o().by == me()));
+    }
+    // سجل البريد: قيد دائم لكل مراسلة. الرقم المتسلسل يُمنح في معاملة واحدة تكتب ثلاث وثائق تتحقق القواعد من تطابقها:
+    //   mail_seq/<الاتجاه-السنة> آخر رقم مُنح، يزيد واحدًا فقط · mail_no/<الاتجاه-السنة-الرقم> فهرس الرقم ويشير إلى قيده · mail/<id> القيد نفسه.
+    // فلا يتكرر رقم ولا يُتخطى، ولا يُكتب قيد بلا رقمه ولا رقم بلا قيده. السنة هي سنة التقويم بتوقيت ليبيا (UTC+2).
+    // القيد لا يُحذف: يُلغى بسبب مكتوب ويبقى. الحجز القانوني يضعه مدير النظام، وما دام قائمًا لا يُلغى القيد.
+    // من يقيّد: موظف البريد (كل العادي)، المخوَّل بالسري (السري)، ومحرر الإدارة (صادر إدارته العادي فقط).
+    // من يعدّل: مدير النظام ومن قيّد وموظف البريد (للعادي). الإدارة المحال إليها والمسمَّون يغيّرون الحالة وتاريخ الرد فقط.
+    match /mail/{id} {
+      function d() { return request.resource.data; }
+      function o() { return resource.data; }
+      function ch() { return d().diff(o()).affectedKeys(); }
+      function lyYear() { return (request.time + duration.value(2, 'h')).year(); }
+      function noDoc(x) { return /databases/$(database)/documents/mail_no/$(x.dir + '-' + string(x.year) + '-' + string(x.seq)); }
+      function validM() {
+        let x = request.resource.data;
+        let keep = x.get('keep', 1);
+        return x.keys().hasOnly(['dir', 'year', 'seq', 'no', 'ref', 'date', 'party', 'oversight', 'title', 'cat', 'conf', 'units', 'vis',
+          'people', 'status', 'due', 'repliedAt', 'replyTo', 'contractNo', 'note', 'keep', 'attachments', 'from', 'origBy', 'by', 'byName', 'ts',
+          'regDate', 'at', 'updatedAt', 'updatedBy', 'log', 'cancelNote', 'hold', 'ocr'])
+        && x.dir in ['in', 'out'] && x.year is int && x.seq is int && x.seq >= 1 && x.no is string && x.no.size() <= 40
+        && x.title is string && x.title.size() > 0 && x.title.size() <= 300
+        && x.party is string && x.party.size() > 0 && x.party.size() <= 300
+        && x.get('ref', '').size() <= 200 && x.get('date', '').size() <= 10 && x.get('cat', '').size() <= 40 && x.get('due', '').size() <= 10
+        && x.get('repliedAt', '').size() <= 10 && x.get('replyTo', '').size() <= 60 && x.get('contractNo', '').size() <= 100
+        && x.get('note', '').size() <= 4000 && x.get('origBy', '').size() <= 200 && x.get('from', '').size() <= 100
+        && x.get('byName', '').size() <= 200 && x.get('ts', '').size() <= 40 && x.get('regDate', '').size() <= 10
+        && x.get('updatedAt', '').size() <= 40 && x.get('cancelNote', '').size() <= 300
+        && x.get('oversight', false) is bool && keep is int && keep >= 1 && keep <= 100 && x.get('ocr', 0) is int
+        && x.conf in ['normal', 'secret'] && x.status in ['todo', 'open', 'replied', 'info', 'cancelled']
+        && x.units is list && x.units.size() <= 12 && x.vis is list && x.vis.size() <= 60 && x.people is list && x.people.size() <= 20
+        && (x.conf == 'normal' ? (x.people.size() == 0 && x.units.size() >= 1) : (x.vis.size() == 0 && x.units.size() == 0 && x.people.size() >= 1))
+        && x.attachments is list && x.attachments.size() <= 10 && (x.attachments.size() >= 1 || 'from' in x)
+        && x.log is list && x.log.size() <= 200;
+      }
+      function mayCreate() {
+        let x = request.resource.data;
+        let u = unitR();
+        return admR() || (x.conf == 'normal'
+          ? (clerkR('clerks') || (x.dir == 'out' && u != '' && x.units.size() == 1 && x.units[0] == u && u in x.vis))
+          : clerkR('secret'));
+      }
+      function created() {
+        let x = request.resource.data;
+        return x.by == me() && x.updatedBy == me() && x.at == request.time
+          && x.status != 'cancelled' && !('hold' in x) && !('cancelNote' in x)
+          && ('from' in x ? (admR() && x.year >= 2020 && x.year <= lyYear()) : x.year == lyYear())
+          && !exists(noDoc(x)) && getAfter(noDoc(x)).data.mail == id;
+      }
+      function immut() {
+        let x = request.resource.data;
+        let y = resource.data;
+        return x.dir == y.dir && x.year == y.year && x.seq == y.seq && x.no == y.no && x.by == y.by
+          && x.at == y.at && x.regDate == y.regDate && x.get('from', '') == y.get('from', '')
+          && (x.conf == y.conf || admR()) && (x.get('hold', null) == y.get('hold', null) || admR());
+      }
+      function registrar() { return admR() || (o().status != 'cancelled' && (o().by == me() || (o().conf == 'normal' && clerkR('clerks')))); }
+      function handler() { return o().status != 'cancelled' && ((unitR() != '' && unitR() in o().units) || me() in o().people); }
+      allow read: if mailSees(resource.data);
+      allow create: if hasRole() && canWriteR() && validM() && mayCreate() && created();
+      allow update: if hasRole() && canWriteR() && validM() && immut() && d().updatedBy == me()
+        && (d().status != 'cancelled' || o().status == 'cancelled' || (!('hold' in o()) && d().get('cancelNote', '').size() >= 3))
+        && (registrar() || (handler() && d().status != 'cancelled' && ch().hasOnly(['status', 'repliedAt', 'log', 'updatedAt', 'updatedBy'])));
+      allow delete: if false;
+    }
+    match /mail_no/{k} {
+      function ok() {
+        let m = request.resource.data.mail;
+        let t = getAfter(/databases/$(database)/documents/mail/$(m)).data;
+        let key = t.dir + '-' + string(t.year);
+        return request.resource.data.keys().hasOnly(['mail']) && m is string && m.size() > 0 && m.size() <= 100
+          && !exists(/databases/$(database)/documents/mail/$(m))
+          && k == key + '-' + string(t.seq)
+          && getAfter(/databases/$(database)/documents/mail_seq/$(key)).data.n == t.seq;
+      }
+      allow get: if hasRole();
+      allow create: if hasRole() && canWriteR() && ok();
+    }
+    match /mail_seq/{k} {
+      function n() { return request.resource.data.n; }
+      function idx() { return /databases/$(database)/documents/mail_no/$(k + '-' + string(n())); }
+      allow get: if hasRole() && canWriteR();
+      allow create: if hasRole() && canWriteR() && request.resource.data.keys().hasOnly(['n']) && n() == 1 && !exists(idx()) && existsAfter(idx());
+      allow update: if hasRole() && canWriteR() && request.resource.data.keys().hasOnly(['n']) && n() is int && n() == resource.data.n + 1
+        && !exists(idx()) && existsAfter(idx());
+    }
+    // نص صورة المراسلة (للبحث داخل الممسوح): يقرؤه من يرى القيد، ويكتبه من قيّد أو موظف البريد أو مدير النظام
+    match /mail_text/{id} {
+      function mayWrite() {
+        let m = get(mailDoc(id)).data;
+        let x = request.resource.data;
+        return (admR() || m.by == me() || (m.conf == 'normal' && clerkR('clerks')))
+          && x.keys().hasOnly(['t', 'by', 'ts']) && x.t is string && x.t.size() <= 60000 && x.by == me() && x.ts is string && x.ts.size() <= 40;
+      }
+      allow get: if exists(mailDoc(id)) && mailSees(get(mailDoc(id)).data);
+      allow create, update: if hasRole() && canWriteR() && exists(mailDoc(id)) && mayWrite();
     }
     // تفضيلات المستخدم (الإشعارات والمقروء والعروض المحفوظة): يقرؤها ويكتبها صاحبها فقط
     match /prefs/{email} {
