@@ -38,7 +38,7 @@ const catName=k=>{const c=CATS.find(x=>x[0]===k);return c?tr(c[1],c[2]):''};
 const LOGTXT={reg:['قُيِّدت','Registered'],edit:['عُدِّلت','Edited'],refer:['أُحيلت','Referred'],'status:todo':['أُعيدت إلى «بانتظار الإجراء»','Back to awaiting action'],'status:open':['بانتظار الرد','Awaiting reply'],
  'status:replied':['سُجِّل الرد','Reply recorded'],'status:info':['حُفظت للعلم','Filed for information'],cancel:['أُلغي القيد','Entry cancelled'],hold:['وُضع حجز قانوني','Legal hold placed'],unhold:['رُفع الحجز القانوني','Legal hold lifted'],move:['نُقلت من السجل القديم','Moved from the old register']};
 const sv=p=>`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${p}</svg>`;
-const IC={text:sv('<path d="M6 3h9l4 4v14H6z"/><path d="M14 3v5h5M9 12h7M9 16h7"/>'),in:sv('<path d="M4 13v5a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-5"/><path d="M12 3v11m0 0-4-4m4 4 4-4"/>'),out:sv('<path d="M4 13v5a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-5"/><path d="M12 15V4m0 0L8 8m4-4 4 4"/>'),
+const IC={zoom:sv('<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5M11 8v6M8 11h6"/>'),text:sv('<path d="M6 3h9l4 4v14H6z"/><path d="M14 3v5h5M9 12h7M9 16h7"/>'),in:sv('<path d="M4 13v5a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-5"/><path d="M12 3v11m0 0-4-4m4 4 4-4"/>'),out:sv('<path d="M4 13v5a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-5"/><path d="M12 15V4m0 0L8 8m4-4 4 4"/>'),
  lock:sv('<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>'),xls:sv('<path d="M5 4h14v16H5z"/><path d="m9 9 6 6m0-6-6 6"/>'),print:sv('<path d="M6 9V3h12v6M6 18H4v-7h16v7h-2M8 14h8v7H8z"/>'),
  people:sv('<circle cx="9" cy="8" r="3.2"/><path d="M3 20c.6-3.6 3-5.5 6-5.5s5.4 1.9 6 5.5"/><path d="M16 5.2a3 3 0 0 1 0 5.6M18 14.8c1.7.7 2.7 2.4 3 5.2"/>'),move:sv('<path d="M4 7h11a5 5 0 0 1 5 5M20 17H9a5 5 0 0 1-5-5"/><path d="m17 4 3 3-3 3M7 14l-3 3 3 3"/>')};
 const M={src:{},list:new Map(),loaded:false,err:'',subs:[],clerkSub:null,cfg:{clerks:[],secret:[]},ui:{dir:'',st:'',unit:'',q:''},open:'',form:null};
@@ -213,7 +213,8 @@ function openDoc(id,keep){const d=M.list.get(id);if(!d)return;M.open=id;const re
   const log=(d.log||[]).slice().reverse().map(l=>`<div class="ml-log"><b>${esc(tr(...(LOGTXT[l.act]||[l.act,l.act])))}${l.note?' — <span dir="auto">'+esc(l.note)+'</span>':''}</b><small>${esc(l.name||shown(l.by))} · <span class="num">${esc(fdt(l.ts))}</span></small></div>`).join('');
   const dd=(t,v,full)=>`<div${full?' class="full"':''}><dt>${esc(t)}</dt><dd>${v}</dd></div>`;
   const head=`<div><h3 dir="auto">${esc(d.title||'')}</h3><div class="sub">${stPill(d)}<span class="pill p-neutral">${esc(tr(...DIR[d.dir]))}</span>${d.conf==='secret'?`<span class="pill p-crit">${esc(tr('سري','Confidential'))}</span>`:''}${d.hold?`<span class="pill p-info">${esc(tr('حجز قانوني','Legal hold'))}</span>`:''}<b class="num">${esc(d.no||'')}</b></div></div><button class="iconbtn" data-act="close-drawer" style="margin-inline-start:auto" aria-label="${esc(tr('إغلاق','Close'))}">${I.close}</button>`;
-  const body=`${acts?`<div class="toolbar">${acts}</div>`:''}
+  const hasPv=(d.attachments||[]).length>0;
+  const info=`${acts?`<div class="toolbar">${acts}</div>`:''}
    ${d.status==='cancelled'?`<div class="banner">${esc(tr('قيد ملغى','Cancelled entry'))}: <span dir="auto">${esc(d.cancelNote||'')}</span></div>`:''}
    <dl class="dl">${dd(tr('رقم القيد','Entry no.'),`<b class="num">${esc(d.no||'')}</b>`)}${dd(tr('تاريخ القيد','Registered'),`<span class="num">${esc(fdt(d.ts||d.regDate))}</span>`)}
     ${dd(d.dir==='in'?tr('الجهة المُرسِلة','From'):tr('الجهة المُرسَل إليها','To'),`<span dir="auto">${esc(d.party||'')}</span>${d.oversight?` <span class="pill p-info">${esc(tr('جهة رقابية','Oversight body'))}</span>`:''}`)}${dd(tr('رقم المراسلة وتاريخها','Letter no. and date'),`<span dir="auto">${esc(d.ref||'—')}</span> · <span class="num">${esc(fd(d.date))}</span>`)}
@@ -228,8 +229,44 @@ function openDoc(id,keep){const d=M.list.get(id);if(!d)return;M.open=id;const re
      <p class="muted ml-note">${esc(d.ocr===1?tr('قُرئ نص هذه المراسلة ويشمله البحث «داخل نص الصور». القراءة الآلية قد تخطئ، والمرجع هو الصورة.','The text of this letter was read and is covered by the “Inside scanned text” search. Automatic reading can be wrong; the scan is the reference.'):d.ocr===2?tr('لم يُعثر على نص مقروء في الصورة.','No readable text was found in the scan.'):tr('لم يُقرأ نص هذه المراسلة بعد.','The text of this letter has not been read yet.'))}</p>
      <div class="toolbar">${d.ocr===1?`<button type="button" class="btn sm" data-ml="text" data-id="${esc(id)}">${IC.text}${esc(tr('عرض النص','Show the text'))}</button>`:''}${reg&&live?`<button type="button" class="btn sm" data-ml="ocr" data-id="${esc(id)}" ${M.reading.has(id)?'disabled':''}>${esc(d.ocr?tr('إعادة قراءة النص','Read the text again'):tr('قراءة نص الصورة','Read the text of the scan'))}</button>`:''}<span class="muted" data-ml-ocr-msg>${M.reading.has(id)?esc(tr('جارٍ قراءة نص الصورة…','Reading the text of the scan…')):''}</span></div><div data-ml-text></div></div>`:''}
    <div class="panel"><h3 class="section-title">${esc(tr('سجل القيد','Entry log'))}</h3>${log||'—'}</div>`;
+  /* the scanned letter is shown beside the entry, so it can be read before it is printed */
+  const body=hasPv?`<div class="ml-split"><section class="ml-prev" data-ml-prev aria-label="${esc(tr('معاينة صورة المراسلة','Preview of the scanned letter'))}"></section><div class="ml-info">${info}</div></div>`:info;
   const oldB=document.querySelector('.drawer[data-ml-doc] .drawer-body'),top=keep&&oldB?oldB.scrollTop:0;
-  drawer(head,body);const dr=document.querySelector('#drawer-root .drawer');if(dr){dr.dataset.mlDoc=id;if(top)dr.querySelector('.drawer-body').scrollTop=top}}
+  drawer(head,body);const dr=document.querySelector('#drawer-root .drawer');if(dr){dr.dataset.mlDoc=id;dr.classList.toggle('ml-wide',hasPv);if(top)dr.querySelector('.drawer-body').scrollTop=top}
+  if(hasPv)preview(id,keep)}
+
+/* ---------- preview of the scanned letter beside the entry ----------
+   Pages are drawn once per file and kept (as images) while the section is open, so moving between entries and the
+   live refresh of the drawer do not read the file again. PDF pages are drawn with the vendored PDF reader. */
+const PV={id:'',ai:0,cache:new Map(),zoom:false},PV_PAGES=30;
+const pvKind=a=>{const n=String(a.name||'').toLowerCase(),t=String(a.type||'').toLowerCase();return t.includes('pdf')||n.endsWith('.pdf')?'pdf':(t.startsWith('image/')||/\.(jpe?g|png|webp|gif|bmp)$/.test(n))?'img':'file'};
+async function pvPages(a){if(PV.cache.has(a.id))return PV.cache.get(a.id);const io=window.ATT&&ATT.io;if(!io)throw new Error('att');
+  const k=pvKind(a);let out={pages:[],more:0};
+  if(k!=='file'){const blob=await io.getBlob(a);
+    if(k==='img')out.pages.push(URL.createObjectURL(blob));
+    else{const lib=await io.pdfjs(),doc=await lib.getDocument({data:await blob.arrayBuffer()}).promise,n=Math.min(doc.numPages,PV_PAGES);out.more=doc.numPages-n;
+      for(let i=1;i<=n;i++){const pg=await doc.getPage(i),v0=pg.getViewport({scale:1}),vp=pg.getViewport({scale:Math.min(2.2,1500/v0.width)}),c=document.createElement('canvas');c.width=Math.round(vp.width);c.height=Math.round(vp.height);
+        await pg.render({canvasContext:c.getContext('2d'),viewport:vp}).promise;out.pages.push(URL.createObjectURL(await new Promise(r=>c.toBlob(r,'image/jpeg',.88))))}}}
+  if(PV.cache.size>=8){const old=PV.cache.keys().next().value;PV.cache.get(old).pages.forEach(u=>URL.revokeObjectURL(u));PV.cache.delete(old)}
+  PV.cache.set(a.id,out);return out}
+async function preview(id,keep){const d=M.list.get(id),box=document.querySelector('.drawer[data-ml-doc="'+id+'"] [data-ml-prev]');if(!d||!box)return;
+  const L=d.attachments||[];if(PV.id!==id||!keep){if(PV.id!==id)PV.ai=0;PV.id=id}if(PV.ai>=L.length)PV.ai=0;const a=L[PV.ai],k=pvKind(a);
+  const bar=`<div class="ml-pvbar">${L.length>1?`<div class="seg" role="tablist">${L.map((x,i)=>`<button type="button" role="tab" data-ml-pv="${i}" aria-selected="${i===PV.ai}" title="${esc(x.name||'')}">${i+1}</button>`).join('')}</div>`:''}
+    <b dir="auto" class="ml-pvname">${esc(a.name||'')}</b><span class="ml-pvcount muted num"></span>
+    <button type="button" class="btn sm" data-ml-pvz aria-pressed="${PV.zoom}" title="${esc(tr('تكبير الصفحة إلى حجمها الكامل','Enlarge the page to full size'))}">${IC.zoom}${esc(tr('تكبير','Enlarge'))}</button>
+    <button type="button" class="btn sm" data-ml-pvp ${k==='file'?'disabled':''}>${IC.print}${esc(tr('طباعة الصورة','Print the scan'))}</button></div>`;
+  box.innerHTML=bar+`<div class="ml-pvbody${PV.zoom?' zoom':''}"><p class="muted ml-pvmsg">${esc(k==='file'?tr('لا معاينة لهذا النوع من الملفات. نزِّله من قائمة «صورة المراسلة».','No preview for this file type. Download it from the “Scanned letter” list.'):tr('جارٍ تحميل صورة المراسلة…','Loading the scanned letter…'))}</p></div>`;
+  if(k==='file')return;
+  try{const r=await pvPages(a),bd=document.querySelector('.drawer[data-ml-doc="'+id+'"] .ml-pvbody');if(!bd||PV.id!==id||L[PV.ai]!==a)return;
+    bd.innerHTML=r.pages.map((u,i)=>`<img src="${u}" alt="${esc(tr('صفحة','Page'))} ${i+1}" loading="lazy">`).join('')+(r.more?`<p class="muted ml-pvmsg">${esc(tr(`تُعرض أول ${PV_PAGES} صفحة. بقي ${r.more} صفحة؛ افتح الملف من قائمة «صورة المراسلة» لرؤيتها.`,`The first ${PV_PAGES} pages are shown. ${r.more} more; open the file from the “Scanned letter” list to see them.`))}</p>`:'');
+    const cnt=box.querySelector('.ml-pvcount');if(cnt)cnt.textContent=r.pages.length>1?tr(`${r.pages.length+r.more} صفحات`,`${r.pages.length+r.more} pages`):''}
+  catch(e){console.warn('mail preview',e);const bd=box.querySelector('.ml-pvmsg');if(bd)bd.textContent=tr('تعذّر عرض الصورة. جرّب فتحها من قائمة «صورة المراسلة».','Could not show the scan. Try opening it from the “Scanned letter” list.')}}
+/* prints the pages that are on screen, one sheet per page, in a plain window with nothing else on it */
+async function pvPrint(){const d=M.list.get(PV.id);if(!d)return;const a=(d.attachments||[])[PV.ai];if(!a)return;let r;try{r=await pvPages(a)}catch(e){return say(tr('تعذّرت الطباعة','Could not print'))}
+  const w=window.open('','_blank');if(!w)return say(tr('اسمح بالنوافذ المنبثقة لهذه الصفحة ثم أعد المحاولة','Allow pop-ups for this page and try again'));
+  const doc=w.document;doc.title=(d.no||'')+' - '+(a.name||'');const st=doc.createElement('style');st.textContent='@page{margin:8mm}html,body{margin:0;background:#fff}img{display:block;width:100%;max-height:100vh;object-fit:contain;page-break-after:always;break-after:page}img:last-child{page-break-after:auto;break-after:auto}';doc.head.appendChild(st);
+  await Promise.all(r.pages.map(u=>new Promise(res=>{const im=doc.createElement('img');im.onload=im.onerror=res;im.src=u;doc.body.appendChild(im)})));
+  w.focus();w.print()}
 
 /* ---------- registration form ---------- */
 function unitBoxes(sel,lock){const S2=new Set(sel);return `<div class="ml-units" id="ml-units">${ORG.filter(o=>o.id!=='board').map(o=>{const lvl=Math.max(0,orgPath(o.id).length-1);
@@ -354,6 +391,8 @@ function openById(id){if(!M.list.has(id))return false;if(S.view!=='mail')go('mai
 document.addEventListener('click',async e=>{
   const kp=e.target.closest('[data-ml-kpi]');if(kp){const [a,b]=kp.dataset.mlKpi.split(':');M.ui.dir=a==='dir'?b:'';M.ui.st=a==='st'?b:'';render();return}
   const dr=e.target.closest('[data-ml-dir]');if(dr){M.ui.dir=dr.dataset.mlDir;render();return}
+  const pv=e.target.closest('[data-ml-pv],[data-ml-pvz],[data-ml-pvp]');
+  if(pv){if(pv.dataset.mlPv!==undefined){PV.ai=+pv.dataset.mlPv;preview(PV.id,true)}else if(pv.dataset.mlPvz!==undefined){PV.zoom=!PV.zoom;pv.setAttribute('aria-pressed',PV.zoom);const b=pv.closest('[data-ml-prev]').querySelector('.ml-pvbody');if(b)b.classList.toggle('zoom',PV.zoom)}else pvPrint();return}
   const p3=e.target.closest('[data-ml="deep"],[data-ml="ocr"],[data-ml="text"]');
   if(p3){const a=p3.dataset.ml,id=p3.dataset.id;
     if(a==='deep'){M.ui.deep=!M.ui.deep;render();if(M.ui.deep){await loadTexts();render()}return}
@@ -398,6 +437,13 @@ document.addEventListener('keydown',e=>{if(e.key!=='Enter')return;const t=e.targ
 .ml-chip{display:inline-block;font-size:11.5px;padding:2px 8px;margin:1px 2px;border-radius:999px;border:1px solid var(--line);background:var(--surface2)}
 .ml-hit{margin-top:3px;color:var(--accent)}.ml-hit svg,.ml-deep svg{width:13px;height:13px;vertical-align:-2px;margin-inline-end:4px}.ml-deep[aria-pressed="true"]{background:var(--accent);color:#fff;border-color:var(--accent)}
 .ml-text{white-space:pre-wrap;line-height:1.9;font-size:13px;max-height:260px;overflow:auto;padding:10px;margin-top:8px;border:1px solid var(--line);border-radius:8px;background:var(--surface2)}.ml-note{margin:0 0 8px;font-size:12.5px}.ml-exp .btn{margin-inline-start:8px}
+.drawer.ml-wide{width:min(1240px,100%)}.ml-split{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:14px;align-items:start}
+.ml-prev{position:sticky;top:0;display:flex;flex-direction:column;max-height:calc(100vh - 130px);border:1px solid var(--line);border-radius:12px;background:var(--surface);overflow:hidden}
+.ml-pvbar{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:8px 10px;border-bottom:1px solid var(--line)}.ml-pvbar .btn svg{width:14px;height:14px}.ml-pvname{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12.5px}
+.ml-pvbar [aria-pressed="true"]{background:var(--accent);color:#fff;border-color:var(--accent)}
+.ml-pvbody{overflow:auto;padding:10px;background:var(--surface2);display:grid;gap:10px;justify-items:center;min-height:240px}.ml-pvbody img{max-width:100%;height:auto;background:#fff;box-shadow:0 2px 10px rgba(0,0,0,.18);border-radius:2px}
+.ml-pvbody.zoom img{max-width:none;width:170%}.ml-pvbody.zoom{justify-items:start}.ml-pvmsg{margin:24px 8px;text-align:center}
+@media (max-width:980px){.ml-split{grid-template-columns:1fr}.ml-prev{position:static;max-height:70vh}}
 .ml-empty{text-align:center;padding:28px 16px}.ml-empty p{color:var(--muted);margin:6px 0 0}
 .ml-form{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 14px}.ml-form .full{grid-column:1/-1}.ml-fd{margin:0 0 10px;color:var(--muted);font-size:12.5px}.ml-lab{display:block;font-size:12.5px;font-weight:700;margin-bottom:4px}
 .ml-units{max-height:170px;overflow:auto;border:1px solid var(--line);border-radius:8px;padding:6px 10px;margin-bottom:10px;display:grid;gap:3px;background:var(--surface)}.ml-units label{display:flex;gap:6px;align-items:center;font-size:12.5px}

@@ -68,6 +68,13 @@ const goMail = async p => { await p.evaluate(() => go('mail')); await p.waitForT
   if (SHOTS) await p.screenshot({ path: SHOTS + '/mail-register-ar.png', fullPage: true });
   await p.click('.ml-tw tbody tr >> nth=0'); await p.waitForTimeout(300);
   ok(await p.locator('.drawer[data-ml-doc]').count() === 1 && await p.locator('.drawer .att-item').count() >= 1, 'entry drawer with the scanned letter');
+  await p.waitForTimeout(600);
+  ok(await p.locator('.drawer.ml-wide [data-ml-prev] .ml-pvbody img').count() === 1, 'the scanned letter is shown beside the entry');
+  ok(await p.locator('[data-ml-pvp]').isEnabled(), 'the preview can be printed');
+  const [pop] = await Promise.all([p.waitForEvent('popup'), p.evaluate(() => { window.__printed = 0; const o = window.open; window.open = function () { const w = o.apply(window, arguments); if (w) w.print = () => { window.__printed++; }; return w; }; document.querySelector('[data-ml-pvp]').click(); })]);
+  await p.waitForTimeout(500);
+  ok(await pop.locator('img').count() === 1 && await p.evaluate(() => window.__printed) === 1, 'print opens a plain window holding only the pages and prints it'); await pop.close();
+  await p.click('[data-ml-pvz]'); ok(await p.locator('.ml-pvbody.zoom').count() === 1, 'the page can be enlarged'); await p.click('[data-ml-pvz]');
   if (SHOTS) await p.screenshot({ path: SHOTS + '/mail-entry-ar.png' });
   ok(await p.evaluate(() => window.__xss) === 0, 'no script ran from letter fields');
   ok(s.errors.length === 0, 'no page errors (clerk) ' + s.errors.join(' | '));
