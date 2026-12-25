@@ -131,6 +131,12 @@ const near = (a, b) => Math.abs(a - b) <= Math.max(0.02, Math.abs(b) * 1e-6);
     out.salesValue = await page.evaluate(() => { const v = document.getElementById('view'); const kp = [...v.querySelectorAll('.an-kpis > *')].find(k => /قيمة الكمية بأسعار البيع/.test(k.textContent));
       const th = [...v.querySelectorAll('table.sm-tbl thead th')].map(x => x.textContent); const row = v.querySelector('tr[data-cx-ent]');
       return !!kp && /د\.ل/.test(kp.textContent) && th.includes('القيمة (د.ل)') && !!row && /\d/.test(row.children[th.indexOf('القيمة (د.ل)')].textContent) && /بأسعار البيع السارية في شهرها/.test(v.textContent); });
+    // litres on screen: the quantity × 1000, the value in dinars unchanged, the rows other modules read still in m³
+    const kpv = () => page.evaluate(() => { const v = document.getElementById('view'); const kp = [...v.querySelectorAll('.an-kpis > *')].find(k => /قيمة الكمية بأسعار البيع/.test(k.textContent)); return { kp: kp.textContent, unit: document.querySelector('.sm-hero-v span').textContent, n: window.__cx.data('sales').filter(r => r.u === 'م³').length }; });
+    const a0 = await kpv(); await page.click('#view [data-fu-du="l"]'); await page.waitForTimeout(400); const a1 = await kpv();
+    out.salesLitres = /م³/.test(a0.unit) && /لتر/.test(a1.unit) && !/م³/.test(a1.unit) && a0.kp.split('·')[0] === a1.kp.split('·')[0] && /159\.02 للوحدة \(م³\)/.test(a0.kp) && /0\.159 للوحدة \(لتر\)/.test(a1.kp) && a0.n > 0 && a1.n === a0.n && await page.evaluate(() => /معروضة باللتر القياسي/.test(document.getElementById('view').textContent));
+    await page.click('#view [data-fu-du="m3"]'); await page.waitForTimeout(300);
+    out.salesBackToM3 = (await kpv()).unit === a0.unit;
     out.errors = errors.filter(e => !/favicon|manifest|fonts/.test(e));
     await browser.close(); }
   // a viewer of the department reads but cannot edit; another department cannot read
