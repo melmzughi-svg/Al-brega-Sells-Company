@@ -99,7 +99,16 @@ const out = {}; process.on("SIGTERM",()=>{console.log("PARTIAL",JSON.stringify(o
     // customer statement
     await page.click('#view .db-top .r[data-db-acct="C1"]'); await page.waitForTimeout(300);
     out.statement = await page.evaluate(() => { const d = document.getElementById('dlg'); const t = d.textContent; return d.open && /محطة النور للوقود \(C1\)/.test(t) && /105,000/.test(t) && /105%/.test(t) && /الفواتير \(2\)/.test(t) && /عدم كفاية الرصيد/.test(t) && /خطاب ضمان مصرفي/.test(t) && /إشعار دائن/.test(t) && d.classList.contains('db-wide'); });
+    // quantities beside the amounts: I1 400,000 L unpaid in full (400 m³), I2 330,000 L with 45,000 of 50,000 unpaid (297 m³, overdue)
+    out.qtyStatement = await page.evaluate(() => { const t = document.getElementById('dlg').textContent; return /الكمية غير المسددة/.test(t) && /697 م³/.test(t) && /سعر الوحدة/.test(t) && /0\.15/.test(t) && /297,000/.test(t); });
     await page.click('#dlg [data-act="close-dlg"]'); await page.waitForTimeout(200);
+    out.qty = await page.evaluate(() => { const A = window.__debts.analyze(window.__debts.cur(), { sec: 'priv' }); const r = v => Math.round(v * 1000) / 1000; return r(A.qB.m) === 697 && r(A.qO.m) === 297 && r(A.qS.m) === 400 && A.qSrc === 'inv'; });
+    out.qtyPanel = await page.evaluate(() => { const s = [...document.querySelectorAll('#view .an-grid > section')].find(x => /الكمية والقيمة/.test(x.textContent)); const c = s ? [...s.querySelectorAll('.db-qv > div')].map(d => d.textContent) : [];
+      return c.length === 3 && /الذمم غير المسددة/.test(c[0]) && /697 م³/.test(c[0]) && /297 م³/.test(c[1]) && /400 م³/.test(c[2]) && /للمتر المكعب/.test(c[0]); });
+    out.qtyTop = await page.evaluate(() => /697 م³/.test(document.querySelector('#view .db-top .r[data-db-acct="C1"] .vv').textContent));
+    out.qtyTable = await page.evaluate(() => { const s = [...document.querySelectorAll('#view .an-grid > section')].pop(); const h = [...s.querySelectorAll('thead th')].map(x => x.textContent); const r = s.querySelector('tbody tr[data-db-acct="C1"]').textContent;
+      return h.includes('الكمية غير المسددة') && h.includes('كمية الفترة') && /697 م³/.test(r) && /400 م³/.test(r) && /697 م³/.test(s.querySelector('tfoot').textContent); });
+    out.qtyHero = /الكمية غير المسددة/.test(await txt(page, '#view .db-sub'));
     out.wideCleared = await page.evaluate(() => !document.getElementById('dlg').classList.contains('db-wide'));
     // filters and sorting
     await page.selectOption('#db-st', 'stopped'); await page.waitForTimeout(400);
@@ -130,7 +139,20 @@ const out = {}; process.on("SIGTERM",()=>{console.log("PARTIAL",JSON.stringify(o
       && /لا يحوي الفواتير/.test(await txt(page, '#dlg'));
     await page.click('#dlg [data-dbt="view-local"]'); await page.waitForTimeout(500);
     out.ledgerView = /^300 ألف$/.test(await txt(page, '.sm-hero-v b')) && await page.evaluate(() => /لا تتوفر أعمار/.test(document.getElementById('view').textContent));
+    out.ledgerNoQty = await page.evaluate(() => /يحمل المبالغ فقط/.test(document.getElementById('view').textContent) && !document.querySelector('#view .db-qv'));
+    // …and the quantities of the same months come from the «تحليل المبيعات» data when it is there (matched by account number, else by name)
+    out.ledgerSalesQty = await page.evaluate(() => { const S1 = window.__cx.ST.sales; const keep = { rows: S1.rows, loaded: S1.loaded };
+      S1.rows = [{ d: '2026-08-01', c: '160725', cn: 'ليبيا للنفط', p: '44347', pn: 'وقود الديزل', u: 'لتر', q: 120000 }, { d: '2026-08-01', c: '999', cn: 'شرارة ذهبية طرابلس', p: '33500', pn: 'البنزين', u: 'لتر', q: 50000 }, { d: '2026-07-01', c: '160725', cn: 'ليبيا للنفط', p: '44347', pn: 'وقود الديزل', u: 'لتر', q: 9000000 }]; S1.loaded = true;
+      const P = window.__debts.cur(); delete P.__c; const A = window.__debts.analyze(P, { sec: 'all' }); const r = v => Math.round(v * 1000) / 1000; const q = a => r(A.list.find(c => c.a === a).qS.m);
+      S1.rows = keep.rows; S1.loaded = keep.loaded; delete P.__c; return A.qSrc === 'sales' && q('160725') === 120 && q('161500') === 50 && r(A.qS.m) === 170; });
     await page.click('#view [data-dbt="drop-local"]'); await page.waitForTimeout(300);
+    // the statement with a «الكمية» column next to the withdrawals
+    { const L2 = ledger(); L2[1][1][3].splice(5, 0, 'الكمية (لتر)'); L2[1][1][4].splice(5, 0, ''); L2[1][1][5].splice(5, 0, 300000); L2[1][1][6].splice(5, 0, 180000); L2[0][1] = L2[0][1].slice(0, 2);
+      await grid(page, [L2[1]], 'مديونية بالكميات 8-2026.xlsx');
+      out.ledgerQty = await page.evaluate(() => { const P = window.__debts.ST.pending; return !!P && P.src === 'ledger' && P.wu === 'لتر' && P.cust[0].wq === 300000 && P.cust[0].w === 50000 && P.cust[0].bal === 200000 && P.cust[1].wq === 180000; });
+      await page.click('#dlg [data-dbt="view-local"]'); await page.waitForTimeout(500);
+      out.ledgerQtyView = await page.evaluate(() => { const t = document.getElementById('view').textContent; return /480 م³/.test(t) && /مسحوبات الفترة/.test(t) && /كمية الفترة/.test(t); });
+      await page.click('#view [data-dbt="drop-local"]'); await page.waitForTimeout(300); }
     // a wrong file is refused
     await grid(page, [['Sheet1', [['التاريخ', 'الكمية', 'المنتج'], ['2026-08-01', 5, 'بنزين']]]], 'other.xlsx');
     out.refused = /تعذّر الاستيراد/.test(await txt(page, '#dlg')) && /قالب بيانات الديون/.test(await txt(page, '#dlg'));

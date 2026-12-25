@@ -126,6 +126,11 @@ const near = (a, b) => Math.abs(a - b) <= Math.max(0.02, Math.abs(b) * 1e-6);
     await page.click('#view [data-pm="export"]'); out.exportFile = /^Profit-margin-.*\.xlsx$/.test(await dl);
     out.orgCard = await page.evaluate(() => /هامش الربح/.test(recPanel('ca')));
     if (SHOTS) await page.screenshot({ path: path.join(SHOTS, 'margin-dashboard-' + (process.env.THEME || 'light') + '.png'), fullPage: true });
+    // the sales-analysis dashboard shows each quantity with its value at the same selling prices
+    await page.evaluate(() => go('sales')); await page.waitForTimeout(700);
+    out.salesValue = await page.evaluate(() => { const v = document.getElementById('view'); const kp = [...v.querySelectorAll('.an-kpis > *')].find(k => /قيمة الكمية بأسعار البيع/.test(k.textContent));
+      const th = [...v.querySelectorAll('table.sm-tbl thead th')].map(x => x.textContent); const row = v.querySelector('tr[data-cx-ent]');
+      return !!kp && /د\.ل/.test(kp.textContent) && th.includes('القيمة (د.ل)') && !!row && /\d/.test(row.children[th.indexOf('القيمة (د.ل)')].textContent) && /بأسعار البيع السارية في شهرها/.test(v.textContent); });
     out.errors = errors.filter(e => !/favicon|manifest|fonts/.test(e));
     await browser.close(); }
   // a viewer of the department reads but cannot edit; another department cannot read
