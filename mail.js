@@ -150,7 +150,7 @@ async function start(){
     M.subs.push(col.where('by','==',m.email).onSnapshot(qs=>apply(qs,'own'),onErr));
     M.subs.push(col.where('people','array-contains',m.email).onSnapshot(qs=>apply(qs,'named'),onErr));
     if(m.unit&&!isAdmin())M.subs.push(col.where('vis','array-contains',m.unit).onSnapshot(qs=>apply(qs,'unit'),onErr))}
-  M.subs.push(fs.collection('config').doc('mail').onSnapshot(d=>{const x=(d.exists&&d.data())||{};M.cfg={clerks:(x.clerks||[]).map(String),secret:(x.secret||[]).map(String),all:(x.all||[]).map(String),deleg:(x.deleg||[]).map(String)};clerkWatch();allWatch();refresh()},()=>{}));
+  M.subs.push(fs.collection('config').doc('mail').onSnapshot(d=>{const x=(d.exists&&d.data())||{};M.cfgOk=true;M.cfg={clerks:(x.clerks||[]).map(String),secret:(x.secret||[]).map(String),all:(x.all||[]).map(String),deleg:(x.deleg||[]).map(String)};clerkWatch();allWatch();refresh()},()=>{}));
   try{if(localStorage.getItem('cm_view')==='mail'&&S.view!=='mail')go('mail')}catch(e){}
 }
 const refresh=debounce(()=>{renderNav();if(window.__ntRefresh)try{window.__ntRefresh()}catch(e){}
@@ -208,7 +208,7 @@ function viewMail(){const all=[...M.list.values()],live=all.filter(d=>d.status!=
     ${isAdmin()?`<button type="button" class="btn" data-ml="cfg">${IC.people}${esc(tr('موظفو البريد','Mail clerks'))}</button>`:''}${old?`<button type="button" class="btn" data-ml="move">${IC.move}${esc(tr('نقل قيود السجل القديم','Move the old register entries'))} (${old})</button>`:''}</div></div>
   ${M.err?`<div class="banner">${esc(tr('تعذّر تحميل سجل البريد. إن استمر ذلك فاطلب من مدير النظام نشر قواعد الأمان الجديدة.','Could not load the mail register. If this continues, ask the administrator to publish the new security rules.'))}</div>`:''}
   ${nExp&&(isAdmin()||isClerk()||isSecretClerk())?`<div class="banner ml-exp">${esc(tr(`انتهت مدة حفظ ${nExp} قيدًا. المنظومة لا تحذف شيئًا تلقائيًا؛ راجعها وقرّر تمديد مدة الحفظ أو الإتلاف الورقي وفق لائحة المحفوظات.`,`The retention period of ${nExp} entries has ended. Nothing is deleted automatically; review them and decide to extend the period or dispose of the paper under the records policy.`))} <button type="button" class="btn sm" data-ml-kpi="st:expired">${esc(tr('عرضها','Show them'))}</button></div>`:''}
-  <div class="ml-kpis">${k(live.filter(d=>d.dir==='in'&&d.year===y).length,tr('وارد هذه السنة','Incoming this year'),'','dir:in')}${k(live.filter(d=>d.dir==='out'&&d.year===y).length,tr('صادر هذه السنة','Outgoing this year'),'','dir:out')}
+  ${isAdmin()&&M.cfgOk&&!M.cfg.all.length?`<div class="banner warn ml-cfwarn" role="status"><span>${esc(tr('قائمة «المطّلعون على كل السري» فارغة: المراسلة السرية لا يراها الآن إلا من سُمِّي عليها ومن قيّدها.','The “See all confidential mail” list is empty: a confidential letter is now seen only by those named on it and whoever registered it.'))}</span> <button type="button" class="btn sm" data-ml="cfg">${esc(tr('تسمية المطّلعين','Name them'))}</button></div>`:''}<div class="ml-kpis">${k(live.filter(d=>d.dir==='in'&&d.year===y).length,tr('وارد هذه السنة','Incoming this year'),'','dir:in')}${k(live.filter(d=>d.dir==='out'&&d.year===y).length,tr('صادر هذه السنة','Outgoing this year'),'','dir:out')}
    ${k(live.filter(d=>d.status==='todo').length,tr('بانتظار الإجراء','Awaiting action'),'','st:todo')}${k(live.filter(d=>d.status==='open').length,tr('بانتظار الرد','Awaiting reply'),'','st:open')}${k(live.filter(isLate).length,tr('متأخر عن موعده','Past its due date'),live.some(isLate)?'crit':'','st:late')}</div>
   <div class="ml-bar"><div class="seg" role="tablist">${[['',tr('الكل','All')],['in',tr('الوارد','Incoming')],['out',tr('الصادر','Outgoing')]].map(x=>`<button type="button" role="tab" data-ml-dir="${x[0]}" aria-selected="${u.dir===x[0]}">${esc(x[1])}</button>`).join('')}</div>
    <select id="ml-st" aria-label="${esc(tr('الحالة','Status'))}"><option value="">${esc(tr('كل الحالات','All statuses'))}</option>${Object.keys(STATUS).map(s=>`<option value="${s}" ${u.st===s?'selected':''}>${esc(tr(STATUS[s][0],STATUS[s][1]))}</option>`).join('')}<option value="late" ${u.st==='late'?'selected':''}>${esc(tr('متأخر عن موعده','Past its due date'))}</option><option value="expired" ${u.st==='expired'?'selected':''}>${esc(tr('انتهت مدة حفظها','Retention period ended'))}</option></select>
@@ -368,15 +368,73 @@ async function cancelSave(){const d=M.list.get((M.form||{}).cancel);if(!d)return
 async function toggleHold(id){const d=M.list.get(id);if(!d||!isAdmin())return;const m=me()||{};
   try{await FS().collection('mail').doc(id).update(Object.assign({hold:d.hold?firebase.firestore.FieldValue.delete():{by:m.email||'',at:nowISO()}},stamp(d,d.hold?'unhold':'hold')));say(d.hold?tr('رُفع الحجز القانوني','Legal hold lifted'):tr('وُضع الحجز القانوني: لا يُلغى القيد ما دام قائمًا','Legal hold placed: the entry cannot be cancelled while it stands'))}catch(e){say(errMsg(e))}}
 
-/* ---------- administrator: clerks, and moving the old register ---------- */
-function cfgDlg(){if(!isAdmin())return;
-  modal(tr('موظفو البريد','Mail clerks'),`<p class="muted">${esc(tr('موظف البريد يقيّد كل الوارد والصادر العادي ويراه كله. المخوَّل بالسري يقيّد المراسلات السرية، ولا يرى منها إلا ما قيّده أو سُمِّي فيه. محرر أي إدارة يقيّد صادر إدارته دون تسميته هنا.','A mail clerk registers and sees every ordinary incoming and outgoing letter. Those allowed confidential mail register confidential letters and see only the ones they registered or are named in. A department editor registers the outgoing of the department without being named here.'))}</p>
-    <div class="field full"><label for="ml-cf-c">${esc(tr('موظفو البريد (بريد أو اسم مستخدم، مفصولة بفاصلة)','Mail clerks (e-mails or user names, comma separated)'))}</label><textarea id="ml-cf-c" dir="ltr">${esc(M.cfg.clerks.map(shown).join(', '))}</textarea></div>
-    <div class="field full"><label for="ml-cf-s">${esc(tr('المخوَّلون بقيد السري','Allowed to register confidential mail'))}</label><textarea id="ml-cf-s" dir="ltr">${esc(M.cfg.secret.map(shown).join(', '))}</textarea></div>
-    <div class="field full"><label for="ml-cf-a">${esc(tr('المطّلعون على كل السري (المدير العام والعضو)','See all confidential mail (general manager and board member)'))}</label><textarea id="ml-cf-a" dir="ltr">${esc(M.cfg.all.map(shown).join(', '))}</textarea><small class="muted">${esc(tr('يرون كل مراسلة سرية ويقيّدون السري و«الخاص». المراسلة «الخاصة» لا يراها إلا من سُمِّي عليها. حساب مدير النظام لا يرى السري ما لم يكن في هذه القائمة.','They see every confidential letter and register confidential and “private” ones. A “private” letter is seen only by those named on it. An administrator account does not see confidential mail unless it is in this list.'))}</small></div>
-    <div class="field full"><label for="ml-cf-d">${esc(tr('المكلَّفون بمراسلات العضو والمدير العام (شخص موثوق عن كلٍّ منهما)','Entrusted with the letters between the board member and the general manager (one trusted person for each)'))}</label><textarea id="ml-cf-d" dir="ltr">${esc(M.cfg.deleg.map(shown).join(', '))}</textarea><small class="muted">${esc(tr('المكلَّف يقيّد المراسلة «الخاصة» ويسمّي عليها من يطّلع، ولا يرى من الخاص إلا ما قيّده أو سُمِّي عليه، ولا يرى بقية السري.','The entrusted person registers a “private” letter and names who may see it; sees only the private letters registered by or naming that person, and none of the other confidential mail.'))}</small></div><div id="f-err" class="err" role="alert"></div>`,
-   `<button type="submit" class="btn primary" data-ml="cfg-save">${esc(tr('حفظ','Save'))}</button><button type="button" class="btn" data-act="close-dlg">${esc(tr('إلغاء','Cancel'))}</button>`)}
-async function cfgSave(){const m=me()||{};try{await FS().collection('config').doc('mail').set({clerks:parseMails(val('ml-cf-c')).slice(0,40),secret:parseMails(val('ml-cf-s')).slice(0,40),all:parseMails(val('ml-cf-a')).slice(0,10),deleg:parseMails(val('ml-cf-d')).slice(0,6),by:m.email||'',updatedAt:nowISO()});dlg.close();say(tr('تم الحفظ','Saved'))}catch(e){document.getElementById('f-err').textContent=errMsg(e)}}
+/* ---------- administrator: who does what in the mail, and moving the old register ----------
+   The four lists of config/mail hold account addresses. They are picked from the accounts of the system (collection roles,
+   readable by the administrator), never typed, so a misspelt address cannot silently grant nothing. */
+const CF_LISTS=[
+  {k:'clerks',max:40,writes:true,ar:'موظفو البريد',en:'Mail clerks',tag:['موظف بريد','Mail clerk'],
+   har:'يقيّدون كل الوارد والصادر العادي ويرونه كله. محرر أي إدارة يقيّد صادر إدارته دون تسميته هنا.',hen:'They register and see every ordinary incoming and outgoing letter. A department editor registers the outgoing of the department without being named here.'},
+  {k:'secret',max:40,writes:true,ar:'المخوَّلون بقيد السري',en:'Allowed to register confidential mail',tag:['يقيّد السري','Registers confidential'],
+   har:'يقيّدون المراسلات السرية، ولا يرون منها إلا ما قيّدوه أو سُمّوا فيه.',hen:'They register confidential letters and see only the ones they registered or are named in.'},
+  {k:'all',max:10,ar:'المطّلعون على كل السري (المدير العام والعضو)',en:'See all confidential mail (general manager and board member)',tag:['مطّلع على السري','Sees all confidential'],
+   har:'يرون كل مراسلة سرية ويقيّدون السري و«الخاص». المراسلة «الخاصة» لا يراها إلا من سُمِّي عليها. حساب مدير النظام لا يرى السري ما لم يكن في هذه القائمة.',hen:'They see every confidential letter and register confidential and “private” ones. A “private” letter is seen only by those named on it. An administrator account does not see confidential mail unless it is in this list.'},
+  {k:'deleg',max:6,writes:true,ar:'المكلَّفون بمراسلات العضو والمدير العام (شخص موثوق عن كلٍّ منهما)',en:'Entrusted with the letters between the board member and the general manager (one trusted person for each)',tag:['مكلَّف بالخاص','Entrusted with private'],
+   har:'المكلَّف يقيّد المراسلة «الخاصة» ويسمّي عليها من يطّلع، ولا يرى من الخاص إلا ما قيّده أو سُمِّي عليه، ولا يرى بقية السري.',hen:'The entrusted person registers a “private” letter and names who may see it; sees only the private letters registered by or naming that person, and none of the other confidential mail.'}];
+const CF={users:[],err:'',d:null,q:{},one:null};
+const cfName=l=>tr(l.ar,l.en);
+const cfUser=e=>CF.users.find(u=>u.email===e)||null;
+const cfLabel=e=>{const u=cfUser(e);return (u&&u.name)||shown(e)};
+const cfCopy=()=>{const o={};CF_LISTS.forEach(l=>o[l.k]=[...new Set(M.cfg[l.k]||[])]);return o};
+async function cfLoad(){CF.err='';try{const qs=await FS().collection('roles').get(),L=[];qs.forEach(d=>{const x=d.data()||{};L.push({email:String(d.id).toLowerCase(),name:String(x.name||''),role:String(x.role||''),unit:String(x.unit||'')})});
+    CF.users=L.sort((a,b)=>(a.name||a.email).localeCompare(b.name||b.email,'ar'))}catch(e){CF.users=[];CF.err=errMsg(e)}}
+function cfWho(l,e){const u=cfUser(e),nm=cfLabel(e);
+  const warn=!u?tr('لا حساب له في المنظومة','No account in the system'):l.writes&&u.role==='viewer'?tr('قارئ: لا يستطيع القيد','Viewer: cannot register'):'';
+  return `<span class="ml-who${warn?' warn':''}"><span><b dir="auto">${esc(nm)}</b><small>${esc([u&&u.unit?uTitle(u.unit):'',shown(e)!==nm?shown(e):''].filter(Boolean).join(' · '))}</small>${warn?`<small class="ml-crit">${esc(warn)}</small>`:''}</span><button type="button" data-ml-rm="${esc(l.k)}" data-e="${esc(e)}" aria-label="${esc(tr('إزالة ','Remove ')+nm)}">×</button></span>`}
+function cfFound(l){const q=norm(CF.q[l.k]||''),have=CF.d[l.k];
+  const L=CF.users.filter(u=>!have.includes(u.email)&&(!q||norm([u.name,shown(u.email),u.unit?uTitle(u.unit):''].join(' ')).includes(q)));
+  if(have.length>=l.max)return `<p class="muted ml-fmsg">${esc(tr('اكتملت القائمة: أزل اسمًا لتضيف غيره.','The list is full: remove a name to add another.'))}</p>`;
+  if(!L.length)return `<p class="muted ml-fmsg">${esc(CF.users.length?tr('لا حساب بهذا الاسم. أنشئ الحساب أولًا من «الإعدادات ← المستخدمون».','No account matches. Create the account first in “Settings → Users”.'):tr('لا حسابات للاختيار منها.','No accounts to choose from.'))}</p>`;
+  return L.slice(0,40).map(u=>`<button type="button" class="ml-opt" data-ml-pick="${esc(l.k)}" data-e="${esc(u.email)}"><b dir="auto">${esc(u.name||shown(u.email))}</b><small>${esc([u.unit?uTitle(u.unit):tr('بلا إدارة','No department'),shown(u.email),(window.__roleAr||{})[u.role]||u.role].filter(Boolean).join(' · '))}</small></button>`).join('')}
+function cfSec(l){const have=CF.d[l.k];
+  return `<label class="ml-lab" for="ml-cf-${l.k}">${esc(cfName(l))} <span class="muted num">${have.length} / ${l.max}</span></label>
+    <div class="ml-whos">${have.map(e=>cfWho(l,e)).join('')||`<span class="muted">${esc(tr('لا أحد','Nobody'))}</span>`}</div>
+    <input id="ml-cf-${l.k}" type="search" data-ml-find="${esc(l.k)}" autocomplete="off" spellcheck="false" placeholder="${esc(tr('ابحث باسم الموظف أو إدارته ثم اختره…','Search by name or department, then pick…'))}" value="${esc(CF.q[l.k]||'')}">
+    <div class="ml-found" data-ml-found="${esc(l.k)}" hidden></div><small class="muted">${esc(tr(l.har,l.hen))}</small>`}
+const cfNoAll=d=>!d.all.length?`<div class="banner warn ml-cfwarn" role="status">${esc(tr('قائمة «المطّلعون على كل السري» فارغة: المراسلة السرية لا يراها الآن إلا من سُمِّي عليها ومن قيّدها، ولا يراها المدير العام ولا مدير النظام.','The “See all confidential mail” list is empty: a confidential letter is now seen only by those named on it and whoever registered it, not by the general manager nor by the administrator.'))}</div>`:'';
+function cfPaint(k,focus){const b=dlg.querySelector('[data-ml-cfsec="'+k+'"]'),l=CF_LISTS.find(x=>x.k===k);if(!b||!l)return;b.innerHTML=cfSec(l);
+  const w=dlg.querySelector('[data-ml-cfwarn]');if(w)w.innerHTML=cfNoAll(CF.d);if(focus){const i=b.querySelector('input');if(i){i.focus();cfShow(i)}}}
+function cfShow(i){const l=CF_LISTS.find(x=>x.k===i.dataset.mlFind),f=i.parentNode.querySelector('[data-ml-found]');if(!l||!f)return;
+  dlg.querySelectorAll('[data-ml-found]').forEach(x=>{if(x!==f)x.hidden=true});f.innerHTML=cfFound(l);f.hidden=false}
+function cfDiff(){return CF_LISTS.map(l=>{const a=M.cfg[l.k]||[],b=CF.d[l.k];return {l,add:b.filter(e=>!a.includes(e)),del:a.filter(e=>!b.includes(e))}}).filter(x=>x.add.length||x.del.length)}
+function cfEditHTML(){return `${CF.err?`<div class="err" role="alert">${esc(tr('تعذّر تحميل الحسابات: ','Could not load the accounts: ')+CF.err)}</div>`:''}<p class="muted ml-fd">${esc(tr('اختر الموظف من حسابات المنظومة: يظهر باسمه وإدارته، ويُزال بضغطة. التغيير لا يُحفظ إلا بعد مراجعته وتأكيده.','Pick each person from the accounts of the system: the name and department are shown, and one click removes. Nothing is saved until you review and confirm the change.'))}</p>
+    <div data-ml-cfwarn>${cfNoAll(CF.d)}</div>${CF_LISTS.map(l=>`<div class="field full ml-cfsec" data-ml-cfsec="${l.k}">${cfSec(l)}</div>`).join('')}<div id="f-err" class="err" role="alert"></div>`}
+const cfEditFoot=()=>`<button type="submit" class="btn primary" data-ml="cfg-save">${esc(tr('مراجعة وحفظ','Review and save'))}</button><button type="button" class="btn" data-act="close-dlg">${esc(tr('إلغاء','Cancel'))}</button>`;
+function cfSet(body,foot){dlg.querySelector('.m-body').innerHTML=body;dlg.querySelector('.m-foot').innerHTML=foot}
+async function cfgDlg(){if(!isAdmin())return;CF.d=cfCopy();CF.q={};CF.one=null;
+  modal(tr('موظفو البريد','Mail clerks'),`<p class="muted">${esc(tr('جارٍ تحميل الحسابات…','Loading the accounts…'))}</p>`,`<button type="button" class="btn" data-act="close-dlg">${esc(tr('إلغاء','Cancel'))}</button>`);
+  await cfLoad();if(dlg.open&&CF.d&&!CF.one)cfSet(cfEditHTML(),cfEditFoot())}
+function cfReview(){const D=cfDiff();if(!D.length){dlg.close();say(tr('لا تغيير للحفظ','Nothing changed'));return}
+  const names=L=>L.map(cfLabel).map(esc).join(tr('، ',', '));
+  cfSet(`<p>${esc(tr('راجع التغيير قبل تثبيته. يُسجَّل باسمك في سجل النشاط.','Review the change before it is applied. It is recorded under your name in the activity log.'))}</p>${cfNoAll(CF.d)}
+    ${D.map(x=>`<div class="ml-rev"><b>${esc(cfName(x.l))}</b>${x.add.length?`<p><span class="pill p-ok">${esc(tr('يُضاف','Added'))}</span> <span dir="auto">${names(x.add)}</span></p>`:''}${x.del.length?`<p><span class="pill p-crit">${esc(tr('يُزال','Removed'))}</span> <span dir="auto">${names(x.del)}</span></p>`:''}</div>`).join('')}<div id="f-err" class="err" role="alert"></div>`,
+   `<button type="submit" class="btn primary" data-ml="cfg-ok">${esc(tr('تأكيد الحفظ','Confirm and save'))}</button><button type="button" class="btn" data-ml="cfg-back">${esc(tr('رجوع','Back'))}</button>`)}
+/* one write for the lists and the activity-log line, so a change of who sees confidential mail is never left unrecorded */
+async function cfWrite(D){const m=me()||{},fs=FS(),ts=nowISO();
+  if(window.__reauth&&!(await window.__reauth(tr('تغيير صلاحيات البريد إجراء حساس، أدخل كلمة المرور للمتابعة.','Changing the mail permissions is sensitive: enter your password to continue.'))))throw new Error(tr('أُلغي الإجراء','Cancelled'));
+  const doc={by:m.email||'',updatedAt:ts};CF_LISTS.forEach(l=>doc[l.k]=CF.d[l.k].slice(0,l.max));
+  const sum=D.map(x=>x.l.ar+': '+[...x.add.map(e=>'+'+cfLabel(e)),...x.del.map(e=>'−'+cfLabel(e))].join('، ')).join(' ؛ ').slice(0,500);
+  const b=fs.batch();b.set(fs.collection('config').doc('mail'),doc);
+  b.set(fs.collection('log').doc(),{at:firebase.firestore.FieldValue.serverTimestamp(),ts,user:m.email||'',name:m.name||'',action:'صلاحيات البريد',col:'config',id:'mail',summary:sum});await b.commit()}
+async function cfgSave(){try{await cfWrite(cfDiff());dlg.close();say(tr('حُفظت صلاحيات البريد','Mail permissions saved'))}catch(e){const x=document.getElementById('f-err');if(x)x.textContent=errMsg(e)}}
+/* the same lists, seen from one account: opened from «الإعدادات ← المستخدمون» */
+const badges=e=>{e=String(e||'').toLowerCase();return CF_LISTS.filter(l=>(M.cfg[l.k]||[]).includes(e)).map(l=>`<span class="pill ${l.k==='all'?'p-fl':l.k==='clerks'?'p-ok':'p-info'}">${esc(tr(l.tag[0],l.tag[1]))}</span>`).join(' ')};
+async function userPerms(email,after){if(!isAdmin())return;email=String(email||'').toLowerCase();CF.d=cfCopy();CF.one={email,after};await cfLoad();const u=cfUser(email)||{};
+  modal(tr('صلاحيات البريد: ','Mail permissions: ')+(u.name||shown(email)),`<p class="muted ml-fd">${esc([u.unit?uTitle(u.unit):'',shown(email),(window.__roleAr||{})[u.role]||''].filter(Boolean).join(' · '))}</p>
+    ${CF_LISTS.map(l=>{const on=CF.d[l.k].includes(email),full=!on&&CF.d[l.k].length>=l.max;return `<label class="ml-up"><input type="checkbox" id="ml-up-${l.k}"${on?' checked':''}${full?' disabled':''}><span><b>${esc(tr(l.tag[0],l.tag[1]))}</b><small class="muted">${esc(tr(l.har,l.hen))}${full?' '+esc(tr('(القائمة مكتملة)','(the list is full)')):''}${l.writes&&u.role==='viewer'?` <span class="ml-crit">${esc(tr('هذا الحساب قارئ: لا يستطيع القيد.','This account is a viewer: it cannot register.'))}</span>`:''}</small></span></label>`}).join('')}<div id="f-err" class="err" role="alert"></div>`,
+   `<button type="submit" class="btn primary" data-ml="up-save">${esc(tr('حفظ','Save'))}</button><button type="button" class="btn" data-act="close-dlg">${esc(tr('إلغاء','Cancel'))}</button>`)}
+async function userSave(){const o=CF.one;if(!o)return;CF_LISTS.forEach(l=>{const c=document.getElementById('ml-up-'+l.k);if(!c||c.disabled)return;CF.d[l.k]=CF.d[l.k].filter(e=>e!==o.email);if(c.checked)CF.d[l.k].push(o.email)});
+  const D=cfDiff();if(!D.length){dlg.close();return}
+  try{await cfWrite(D);dlg.close();say(tr('حُفظت صلاحيات البريد','Mail permissions saved'));if(o.after)setTimeout(o.after,60)}catch(e){const x=document.getElementById('f-err');if(x)x.textContent=errMsg(e)}}
 function moveDlg(){if(!isAdmin())return;const n=pendingOld().length;
   modal(tr('نقل قيود السجل القديم','Move the old register entries'),`<p>${esc(tr(`في سجل «الوارد والصادر» القديم داخل مهام الإدارات ${n} قيدًا. تُنقل إلى هذا السجل بأرقام متسلسلة بحسب سنة كل قيد وترتيب تاريخه، مع بقاء تاريخها وجهتها وحالتها. القيود القديمة نفسها لا تُحذف ولا تُعدَّل، وتُخفى من العرض فقط حتى لا تُحسب مرتين.`,`The old “Incoming & outgoing” register of the unit workspaces holds ${n} entries. They are moved here with serial numbers by the year and date order of each entry, keeping their date, party and status. The old entries themselves are neither deleted nor changed; they are only hidden so nothing is counted twice.`))}</p><div id="f-err" class="err" role="alert"></div>`,
    `<button type="submit" class="btn primary" data-ml="move-go">${esc(tr('نقل القيود','Move the entries'))}</button><button type="button" class="btn" data-act="close-dlg">${esc(tr('إلغاء','Cancel'))}</button>`)}
@@ -418,6 +476,10 @@ document.addEventListener('click',async e=>{
     if(a==='ocr'){const d=M.list.get(id);if(d&&registrar(d)){p3.disabled=true;readText(id)}return}
     if(a==='text'){const box=p3.closest('.panel').querySelector('[data-ml-text]');if(box.firstChild){box.textContent='';return}const x=await loadText(id);const pre=document.createElement('div');pre.className='ml-text';pre.dir='auto';pre.textContent=x.t||tr('لا نص','No text');box.appendChild(pre);return}}
   const op=e.target.closest('[data-ml-open]');if(op&&!e.target.closest('.att')){e.preventDefault();openDoc(op.dataset.mlOpen);return}
+  const pk=e.target.closest('[data-ml-pick],[data-ml-rm]');
+  if(pk&&CF.d){const add=pk.dataset.mlPick!==undefined,key=add?pk.dataset.mlPick:pk.dataset.mlRm,l=CF_LISTS.find(x=>x.k===key),em=pk.dataset.e;if(!l)return;
+    if(add){if(CF.d[key].length<l.max&&!CF.d[key].includes(em))CF.d[key].push(em);CF.q[key]=''}else CF.d[key]=CF.d[key].filter(x=>x!==em);cfPaint(key,add);return}
+  if(CF.d&&dlg.open&&!e.target.closest('[data-ml-find]'))dlg.querySelectorAll('[data-ml-found]').forEach(x=>x.hidden=true);
   const b=e.target.closest('[data-ml]');if(!b)return;const k=b.dataset.ml,id=b.dataset.id;
   const run=async f=>{e.preventDefault();b.disabled=true;try{await f()}finally{if(b.isConnected)b.disabled=false}};
   if(k==='new'){add(b.dataset.dir);return}
@@ -430,7 +492,10 @@ document.addEventListener('click',async e=>{
   if(k==='cancel-save')return run(cancelSave);
   if(k==='hold'){toggleHold(id);return}
   if(k==='cfg'){cfgDlg();return}
-  if(k==='cfg-save')return run(cfgSave);
+  if(k==='cfg-save'){e.preventDefault();cfReview();return}
+  if(k==='cfg-back'){cfSet(cfEditHTML(),cfEditFoot());return}
+  if(k==='cfg-ok')return run(cfgSave);
+  if(k==='up-save')return run(userSave);
   if(k==='move'){moveDlg();return}
   if(k==='move-go')return run(()=>moveGo(b));
   if(k==='xlsx'){exportX();return}
@@ -439,6 +504,12 @@ document.addEventListener('click',async e=>{
 document.addEventListener('change',e=>{const t=e.target;if(t.id==='ml-st'){M.ui.st=t.value;render()}else if(t.id==='ml-unit'){M.ui.unit=t.value;render()}
   else if(t.id==='ml-conf'){const s=t.value!=='normal',u=document.getElementById('ml-ubox'),p=document.getElementById('ml-pbox');if(u)u.hidden=s;if(p)p.hidden=!s}});
 document.addEventListener('input',debounce(e=>{if(e.target.id!=='ml-q')return;M.ui.q=e.target.value;const p=e.target.selectionStart;render();const n=document.getElementById('ml-q');if(n){n.focus();try{n.setSelectionRange(p,p)}catch(x){}}},250));
+document.addEventListener('input',e=>{const t=e.target;if(!t.dataset||t.dataset.mlFind===undefined||!CF.d)return;CF.q[t.dataset.mlFind]=t.value;cfShow(t)});
+document.addEventListener('focusin',e=>{const t=e.target;if(t.dataset&&t.dataset.mlFind!==undefined&&CF.d)cfShow(t)});
+document.addEventListener('keydown',e=>{const t=e.target;if(!t.dataset||t.dataset.mlFind===undefined)return;
+  if(e.key==='Enter'){e.preventDefault();const o=t.parentNode.querySelector('[data-ml-pick]');if(o)o.click()}
+  else if(e.key==='Escape'){const f=t.parentNode.querySelector('[data-ml-found]');if(f&&!f.hidden){e.preventDefault();f.hidden=true}}
+  else if(e.key==='ArrowDown'){const o=t.parentNode.querySelector('[data-ml-pick]');if(o){e.preventDefault();o.focus()}}});
 document.addEventListener('keydown',e=>{if(e.key!=='Enter')return;const t=e.target.closest&&e.target.closest('tr[data-ml-open]');if(t&&e.target===t){e.preventDefault();openDoc(t.dataset.mlOpen)}});
 /* ---------- styles ---------- */
 (function(){const st=document.createElement('style');st.id='ml-css';st.textContent=`
@@ -463,6 +534,15 @@ document.addEventListener('keydown',e=>{if(e.key!=='Enter')return;const t=e.targ
 .ml-pvbody{overflow:auto;padding:10px;background:var(--surface2);display:grid;gap:10px;justify-items:center;min-height:240px}.ml-pvbody img{max-width:100%;height:auto;background:#fff;box-shadow:0 2px 10px rgba(0,0,0,.18);border-radius:2px}
 .ml-pvbody.zoom img{max-width:none;width:170%}.ml-pvbody.zoom{justify-items:start}.ml-pvmsg{margin:24px 8px;text-align:center}
 @media (max-width:980px){.ml-split{grid-template-columns:1fr}.ml-prev{position:static;max-height:70vh}}
+.ml-whos{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0 8px}
+.ml-who{display:inline-flex;align-items:center;gap:8px;padding:4px 6px 4px 10px;border:1px solid var(--line);border-radius:10px;background:var(--surface2)}.ml-who.warn{border-color:var(--crit)}
+.ml-who b,.ml-opt b{display:block;font-size:13px}.ml-who small,.ml-opt small{display:block;font-size:11.5px;color:var(--muted)}.ml-who small.ml-crit{color:var(--crit)}
+.ml-who button{all:unset;cursor:pointer;width:24px;height:24px;display:grid;place-items:center;border-radius:6px;font-size:17px;color:var(--muted)}.ml-who button:hover,.ml-who button:focus-visible{background:var(--crit);color:#fff}
+.ml-cfsec input[type=search]{width:100%;box-sizing:border-box}.ml-cfsec{margin-bottom:14px}.ml-cfwarn{margin:0 0 12px}
+.ml-found{max-height:210px;overflow:auto;border:1px solid var(--line);border-radius:8px;background:var(--surface);margin:4px 0;display:grid}.ml-found[hidden]{display:none}.ml-fmsg{margin:0;padding:10px}
+.ml-opt{all:unset;box-sizing:border-box;cursor:pointer;padding:7px 10px;border-bottom:1px solid var(--line)}.ml-opt:last-child{border-bottom:0}.ml-opt:hover,.ml-opt:focus-visible{background:var(--accent-soft)}
+.ml-rev{padding:8px 0;border-bottom:1px solid var(--line)}.ml-rev:last-of-type{border-bottom:0}.ml-rev p{margin:6px 0 0}
+.ml-up{display:flex;gap:10px;align-items:flex-start;padding:8px 0;border-bottom:1px solid var(--line)}.ml-up b,.ml-up small{display:block}.ml-up input{margin-top:4px}
 .ml-empty{text-align:center;padding:28px 16px}.ml-empty p{color:var(--muted);margin:6px 0 0}
 .ml-form{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 14px}.ml-form .full{grid-column:1/-1}.ml-fd{margin:0 0 10px;color:var(--muted);font-size:12.5px}.ml-lab{display:block;font-size:12.5px;font-weight:700;margin-bottom:4px}
 .ml-units{max-height:170px;overflow:auto;border:1px solid var(--line);border-radius:8px;padding:6px 10px;margin-bottom:10px;display:grid;gap:3px;background:var(--surface)}.ml-units label{display:flex;gap:6px;align-items:center;font-size:12.5px}
@@ -470,6 +550,6 @@ document.addEventListener('keydown',e=>{if(e.key!=='Enter')return;const t=e.targ
 .ml-link{all:unset;cursor:pointer;display:block;padding:3px 0;color:var(--accent)}.ml-link:hover{text-decoration:underline}.ml-pre{white-space:pre-wrap}
 @media (max-width:900px){.ml-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.ml-form{grid-template-columns:1fr}}`;document.head.appendChild(st)})();
 
-window.__mail={alerts,keepUntil,expired,readText,M,work,moved,open:openById,add,isLate,STATUS,DIR,noOf,visOf,lyYear};
+window.__mail={badges,userPerms,alerts,keepUntil,expired,readText,M,work,moved,open:openById,add,isLate,STATUS,DIR,noOf,visOf,lyYear};
 if(window.appRuntime&&window.appRuntime.use)start();
 })();
