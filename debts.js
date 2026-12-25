@@ -49,6 +49,41 @@ const ddiff=(a,b)=>Math.round(dnum(a)-dnum(b));
 const addDays=(d,n)=>new Date((dnum(d)+n)*DAY).toISOString().slice(0,10);
 const addMonths=(d,n)=>{const y=+d.slice(0,4),m=+d.slice(5,7)-1+n,day=+d.slice(8,10);const last=new Date(Date.UTC(y,m+1,0)).getUTCDate();return new Date(Date.UTC(y,m,Math.min(day,last))).toISOString().slice(0,10)};
 const P1=v=>v==null||!isFinite(v)?'—':(Math.round(v*10)/10)+'%';
+/* ---------- quantities beside the amounts ----------
+   A quantity is {m, o}: m = fuel volume in cubic metres (units.js converts litres and tonnes), o = other units as they are
+   (cylinders…). An invoice without a unit is read as litres. Three quantities per customer:
+     qS  sold on credit / withdrawn in the period      qB  still unpaid (invoice quantity × remaining ÷ value)
+     qO  the unpaid quantity of the invoices past their due date */
+const QZ=()=>({m:0,o:{}});
+const M3K='م³';const M3=()=>tr(M3K,'m³');
+function qAdd(Q,q,u,p,f){q=+q||0;if(!(q>0))return Q;f=f==null?1:f;const unit=String(u||'').trim()||'لتر';let c=null;
+  try{c=window.FuelUnits&&FuelUnits.toM3?FuelUnits.toM3(q,unit,'',p||''):null}catch(e){}
+  if(!c&&!(window.FuelUnits&&FuelUnits.toM3)){const k=hn(unit).toLowerCase();if(/لتر|ليتر|lit|ltr/.test(k))c={q:q/1000};else if(/م3|م³|مكعب|m3|m³/.test(k))c={q}}
+  if(c)Q.m+=c.q*f;else Q.o[unit]=(Q.o[unit]||0)+q*f;return Q}
+function qMerge(Q,X){if(!X)return Q;Q.m+=X.m||0;Object.keys(X.o||{}).forEach(k=>{Q.o[k]=(Q.o[k]||0)+X.o[k]});return Q}
+const qSum=(arr,k)=>arr.reduce((Q,x)=>qMerge(Q,x[k]),QZ());
+const qHas=Q=>!!Q&&(Q.m>0.0005||Object.keys(Q.o).some(k=>Q.o[k]>0.0005));
+const qn=v=>{const a=Math.abs(v);if(a>=1e6)return String(+(v/1e6).toFixed(a>=1e8?0:a>=1e7?1:2))+tr(' مليون',' M');if(a>=1e5)return fn(Math.round(v/1e3))+tr(' ألف',' K');if(a>=100)return fn(Math.round(v));return fn(Math.round(v*10)/10)};
+/* «12.4 ألف م³ · 300 أسطوانة»; full=true writes the whole number */
+function qTxt(Q,full){if(!qHas(Q))return '—';const f=full?(v=>fn(Math.round(v*10)/10)):qn;const out=[];if(Q.m>0.0005)out.push(f(Q.m)+' '+M3());
+  Object.keys(Q.o).filter(k=>Q.o[k]>0.0005).forEach(k=>out.push(f(Q.o[k])+' '+k));return out.join(' · ')}
+/* the same text for a table cell: kept in the page direction inside a numeric (left-to-right) cell */
+const qH=(Q,full)=>qHas(Q)?`<span dir="${EN()?'ltr':'rtl'}" style="unicode-bidi:isolate;white-space:nowrap">${esc(qTxt(Q,full))}</span>`:'—';
+const qNum=Q=>qHas(Q)?(Q.m>0.0005?Q.m:Object.values(Q.o).reduce((s,v)=>s+v,0)):-1;
+/* when the debts file carries no quantity at all, the period's quantities come from the «تحليل المبيعات» data (Sales_Report):
+   matched by the account number, else by the customer name (and the region when both sides state it) */
+const nameKey=s=>hn(String(s||'')).replace(/\s+(غ|ش)$/,'').replace(/^(شركه|شركات)\s+/,'').replace(/[\s.()«»"'\-–_\/]/g,'').toLowerCase();
+const rgTag=s=>{const t=hn(String(s||''));return /غرب|west/i.test(t)||/\sغ$/.test(t)?'W':/شرق|east/i.test(t)||/\sش$/.test(t)?'E':''};
+const EXT={ver:0,asked:false};
+function extRows(){const cx=window.__cx;if(!cx||!cx.ST||!cx.ST.sales||!cx.ST.sales.loaded||cx.ST.sales.local)return [];try{return cx.data('sales')||[]}catch(e){return []}}
+function extMap(P){const rows=extRows();if(!rows.length)return null;const a=P.from.slice(0,7),b=P.to.slice(0,7);const M=new Map();let n=0;
+  const put=(k,r)=>{if(!k)return;let Q=M.get(k);if(!Q)M.set(k,Q=QZ());if(r.u===M3K)Q.m+=r.q;else qAdd(Q,r.q0!=null?r.q0:r.q,r.u0||r.u,r.pn)};
+  rows.forEach(r=>{const mo=String(r.d||'').slice(0,7);if(mo<a||mo>b||!(r.q>0))return;n++;const nk=nameKey(r.cn),t=rgTag(r.rgn);
+    if(r.c)put('a:'+String(r.c).trim(),r);if(nk){put('n:'+nk+'|',r);if(t)put('n:'+nk+'|'+t,r)}});
+  return n?M:null}
+function needExt(P){return !P.inv.some(i=>i.q>0)&&!P.cust.some(c=>c.wq>0)}
+function askExt(){const cx=window.__cx;if(EXT.asked||!cx||!cx.load||!cx.ST||!cx.ST.sales)return;EXT.asked=true;if(cx.ST.sales.loaded){return}
+  Promise.resolve(cx.load('sales')).then(()=>{EXT.ver++;ST.snaps.forEach(s=>{delete s.__c});if(ST.local)delete ST.local.__c;if(S.view===ID)render()}).catch(()=>{})}
 
 /* ---------- shared customer categories (the profit-margin dashboard uses the same keys) ---------- */
 if(!window.CUSTOMER_CATS){
@@ -100,16 +135,17 @@ const bName=k=>{const b=BUCKETS.find(x=>x.k===k);return tr(b.ar,b.en)};
 /* a ledger table header: two «الرصيد في» columns (opening, closing) and «المسحوبات»; the next row says مدين / دائن */
 function ledgerHeader(row,sub){const h=row.map(H);const bal=[];h.forEach((x,i)=>{if(/^الرصيد( في| السابق| الافتتاحي| الحالي| الختامي)?$/.test(x)||/^الرصيد في/.test(x))bal.push(i)});
   const w=h.findIndex(x=>/^المسحوبات/.test(x));if(bal.length<2||w<0)return null;const s=(sub||[]).map(H);const f=re=>h.findIndex(x=>re.test(x));
-  const m={name:f(/^(اسم الزبون|اسم العميل|البيان|الزبون|العميل|الجهه)/),acct:f(/^رقم (الحساب|العميل|الزبون)/),ob:bal[0],cb:bal[bal.length-1],w,da:f(/^التسويات المدينه/),c:f(/^التحصيلات/),ca:f(/^التسويات الدا[يئ]نه/)};
+  const m={name:f(/^(اسم الزبون|اسم العميل|البيان|الزبون|العميل|الجهه)/),acct:f(/^رقم (الحساب|العميل|الزبون)/),ob:bal[0],cb:bal[bal.length-1],w,da:f(/^التسويات المدينه/),c:f(/^التحصيلات/),ca:f(/^التسويات الدا[يئ]نه/),wq:f(/^(ال)?كمي[هة]/)};
+  if(m.wq>=0){const t=h[m.wq];m.wu=/طن|ton/i.test(t)?'طن':/م3|م³|مكعب|m3/i.test(t)?'م³':'لتر'}
   if(m.name<0)m.name=0;const cred=(lo,hi)=>{for(let i=lo+1;i<hi;i++)if(/دا[يئ]ن/.test(s[i]||''))return i;return -1};
   m.oc=cred(m.ob,w);if(m.oc<0&&m.ob+1<w&&m.ob+1!==m.acct)m.oc=m.ob+1;
   m.cc=cred(m.cb,m.cb+4);if(m.cc<0){for(let i=m.cb+1;i<Math.min(row.length,m.cb+3);i++)if(txt(row[i])){m.cc=i;break}}
   const ds=[];row.forEach((v,i)=>{const d=cellDate(v);if(d)ds.push([i,d])});
   m.prev=(ds.find(([i])=>i>m.ob&&i<=m.ob+2)||[])[1]||'';m.asOf=(ds.find(([i])=>i>m.cb&&i<=m.cb+2)||[])[1]||'';
   m.sub=s.some(x=>/مدين|دا[يئ]ن/.test(x));return m}
-const VALS=['ob','oc','w','da','c','ca','cb','cc'];
+const VALS=['ob','oc','w','da','c','ca','cb','cc','wq'];
 function rowVals(m,r){const g=i=>i!=null&&i>=0?num(r[i]):0;
-  return {ob:g(m.ob),oc:Math.abs(g(m.oc)),w:g(m.w),da:g(m.da),c:Math.abs(g(m.c)),ca:Math.abs(g(m.ca)),cb:g(m.cb),cc:Math.abs(g(m.cc))}}
+  return {ob:g(m.ob),oc:Math.abs(g(m.oc)),w:g(m.w),da:g(m.da),c:Math.abs(g(m.c)),ca:Math.abs(g(m.ca)),cb:g(m.cb),cc:Math.abs(g(m.cc)),wq:Math.abs(g(m.wq))}}
 const isNum=x=>typeof x==='number'||(typeof x==='string'&&/^\(?-?[\d,.٠-٩]+\)?$/.test(AD(x).trim())&&/\d/.test(AD(x)));
 function cleanSec(s){return String(s).replace(/["“”«»]/g,' ').replace(/^\s*(تابع\s+)?ديون\s+(حسابات\s+)?/,'').replace(/(بالعملة|العملة)\s+(المحلية|الأجنبية|الاجنبية)/g,'')
   .replace(/المنطقة\s+(الغربية|الشرقية)/g,'').replace(/\s+/g,' ').trim()||String(s).trim()}
@@ -125,11 +161,11 @@ function groupify(rows){const cats=[],stated={};let P=[];
     if(/^اجمال/.test(hx))return;
     x.rg='';P.push(x)});
   flush();return {cats,stated}}
-function parseLedger(sheets,file){const custs=[],sums=[],dates=[];const seen=new Set();
+function parseLedger(sheets,file){const custs=[],sums=[],dates=[];const seen=new Set();let wu='';
   for(const sh of sheets){const g=sh.grid,sn=H(sh.name);const sheetRg=/الشرقيه/.test(sn)?'E':/الغربيه/.test(sn)?'W':'';
     let cur='L',sec='',rg=sheetRg,hdr=null;const srows=[];
     for(let i=0;i<g.length;i++){const r=g[i]||[];const filled=r.filter(x=>txt(x)!=='');if(!filled.length)continue;
-      const h=ledgerHeader(r,g[i+1]);if(h){hdr=h;if(h.prev)dates.push(h.prev);if(h.asOf)dates.push(h.asOf);if(h.sub)i++;continue}
+      const h=ledgerHeader(r,g[i+1]);if(h){hdr=h;if(h.wu&&!wu)wu=h.wu;if(h.prev)dates.push(h.prev);if(h.asOf)dates.push(h.asOf);if(h.sub)i++;continue}
       const numeric=r.some((x,j)=>isNum(x)&&(!hdr||j!==hdr.acct));
       if(!numeric){const t=H(filled.map(txt).join(' '));if(/الاجنبيه/.test(t))cur='F';else if(/المحليه/.test(t))cur='L';
         if(/ليوم/.test(t))r.forEach(v=>{const d=cellDate(v);if(d)dates.push(d)});
@@ -146,14 +182,14 @@ function parseLedger(sheets,file){const custs=[],sums=[],dates=[];const seen=new
     const names=sums.slice(1).flatMap(s=>s.cats.filter(c=>c.g===c.n&&!c.rg));
     [...new Set(cats.map(c=>c.g))].forEach(gn=>{const gs=cats.filter(c=>c.g===gn);const cb=gs.reduce((s,c)=>s+c.cb,0),w=gs.reduce((s,c)=>s+c.w,0);
       const hit=names.find(x=>x.cur===gs[0].cur&&near(x.cb,cb)&&near(x.w,w));if(hit)gs.forEach(c=>c.g=hit.n.trim())})}
-  else if(custs.length){const m=new Map();custs.forEach(c=>{const k=c.sec+'|'+c.rg+'|'+c.cur;let x=m.get(k);if(!x)m.set(k,x={n:c.sec||tr('حسابات أخرى','Other accounts'),g:c.sec||tr('حسابات أخرى','Other accounts'),rg:c.rg,cur:c.cur,ob:0,oc:0,w:0,da:0,c:0,ca:0,cb:0,cc:0});VALS.forEach(k2=>x[k2]+=c[k2])});cats=[...m.values()];sheet=tr('أوراق المناطق','region sheets')}
+  else if(custs.length){const m=new Map();custs.forEach(c=>{const k=c.sec+'|'+c.rg+'|'+c.cur;let x=m.get(k);if(!x)m.set(k,x={n:c.sec||tr('حسابات أخرى','Other accounts'),g:c.sec||tr('حسابات أخرى','Other accounts'),rg:c.rg,cur:c.cur,ob:0,oc:0,w:0,da:0,c:0,ca:0,cb:0,cc:0,wq:0});VALS.forEach(k2=>x[k2]+=c[k2])});cats=[...m.values()];sheet=tr('أوراق المناطق','region sheets')}
   if(!cats.length&&!custs.length)return null;
   dates.sort();let asOf=dates[dates.length-1]||'',prev=dates.length>1?dates[0]:'';
   if(!asOf){const x=AD(file||'').match(/(?:^|\D)(\d{1,2})\s*[-_.\/ ]\s*(20\d\d)(?:\D|$)/);if(x)asOf=monthEnd(+x[2],+x[1])}
   if(!asOf)throw new Error(tr('لم نجد تاريخ الأرصدة («كما هي في دفاترنا الرئيسية ليوم …») في الملف، ولا شهرًا في اسمه.','The balance date («as in our books on …») was not found in the file, nor a month in its name.'));
   if(!prev||prev>=asOf)prev=new Date(Date.UTC(+asOf.slice(0,4),+asOf.slice(5,7)-1,0)).toISOString().slice(0,10);
   const rnd=o=>{VALS.forEach(k=>o[k]=r3(o[k]));return o};
-  return {T:'ledger',asOf,prev,sheet,cats:cats.map(c=>rnd({n:c.n,g:c.g,rg:c.rg||'',cur:c.cur,ob:c.ob,oc:c.oc,w:c.w,da:c.da,c:c.c,ca:c.ca,cb:c.cb,cc:c.cc})),
+  return {T:'ledger',asOf,prev,sheet,wu,cats:cats.map(c=>rnd({n:c.n,g:c.g,rg:c.rg||'',cur:c.cur,ob:c.ob,oc:c.oc,w:c.w,da:c.da,c:c.c,ca:c.ca,cb:c.cb,cc:c.cc,wq:c.wq||0})),
     custs:custs.map(c=>rnd(c)),stated:Object.fromEntries(Object.entries(stated).map(([k,v])=>[k,rnd(Object.fromEntries(VALS.map(x=>[x,v[x]])))]))}}
 
 
@@ -311,6 +347,10 @@ function parseTemplate(sheets,file){const F=readTemplate(sheets);
   if(dup)W.push(['w',tr(`${dup} فاتورة مكررة (الزبون ورقم الفاتورة نفساهما) أُهملت.`,`${dup} duplicate invoices (same customer and number) were skipped.`)]);
   if(calcDue)W.push(['i',tr(`${calcDue} فاتورة بلا تاريخ استحقاق؛ حُسب من تاريخ الفاتورة ومدة سداد الزبون (أو 30 يومًا).`,`${calcDue} invoices had no due date; it was computed from the invoice date and the customer's terms (or 30 days).`)]);
   if(mism)W.push(['w',tr(`${mism} فاتورة: المسدد + المتبقي لا يساوي قيمة الفاتورة (قد تكون إشعارات أو شطب). اعتُمد «المتبقي».`,`${mism} invoices: paid + remaining ≠ value (notes or write-offs?). «Remaining» was used.`)]);
+  if(inv.length){const nq=inv.filter(i=>!(i.q>0)).length,nu=inv.filter(i=>i.q>0&&!i.u).length;
+    if(nq===inv.length)W.push(['i',tr('ورقة الفواتير بلا كميات؛ املأ عمودي «الكمية» و«الوحدة» لتظهر الكمية بجانب كل مبلغ.','The Invoices sheet has no quantities; fill «Quantity» and «Unit» to show the quantity beside each amount.')]);
+    else{if(nq)W.push(['i',tr(`${nq} فاتورة بلا كمية؛ لا تدخل في مجاميع الكميات.`,`${nq} invoices have no quantity; they are left out of the quantity totals.`)]);
+      if(nu)W.push(['i',tr(`${nu} فاتورة بلا وحدة؛ قُرئت كميتها باللتر.`,`${nu} invoices have no unit; their quantity was read as litres.`)])}}
   if(neg)W.push(['w',tr(`${neg} فاتورة متبقيها سالب أو أكبر من قيمتها؛ راجعها في الملف.`,`${neg} invoices have a negative remaining or one above the value; check them.`)]);
   /* the other sheets */
   const invNos=new Set(inv.map(i=>i.no).filter(Boolean));let badRef=0;
@@ -354,9 +394,9 @@ const secCat=s=>{const t=hn(String(s||''));if(/القطاع العام|قطاع 
 function fromLedger(P){const LL=ledgerList(P);const list=LL.list.filter(c=>c.cur!=='F');
   const RGN={W:tr('المنطقة الغربية','Western region'),E:tr('المنطقة الشرقية','Eastern region')};
   const cust=list.map(c=>({a:String(c.a),n:c.n,cat:/ممول|وزار/.test(hn(String(c.sec||'')))?(window.custCat(c.n)==='power'?'power':'gov'):window.custCat(c.n)||window.custCat(c.sec||'')||secCat(c.sec)||secCat(c.n),pub:'',rg:RGN[c.rg]||'',wh:'',st:'active',lim:0,terms:0,ctr:'',ctrd:'',
-    bal:r2((c.cb||0)-(c.cc||0)),w:r2((c.w||0)+(c.da||0)),c:r2((c.c||0)+(c.ca||0)),ob:r2((c.ob||0)-(c.oc||0)),sec:c.sec||''}));
+    bal:r2((c.cb||0)-(c.cc||0)),w:r2((c.w||0)+(c.da||0)),c:r2((c.c||0)+(c.ca||0)),ob:r2((c.ob||0)-(c.oc||0)),sec:c.sec||'',wq:r3(c.wq||0)}));
   const from=P.prev?addDays(P.prev,1):P.asOf.slice(0,8)+'01';
-  return {T:'ar',v:2,src:'ledger',from,to:P.asOf,cust,guar:[],inv:[],pay:[],bnc:[],act:[],sch:[],prov:[],note:[],off:[],age:[],warn:[...(LL.added.length?[['i',tr(`${LL.added.filter(c=>c.cur!=='F').length} فئة غير مفصّلة في أوراق المناطق أُخذت من الخلاصة (${[...new Set(LL.added.map(c=>c.g))].join('، ')})، ليطابق الإجمالي الكشف.`,`${LL.added.filter(c=>c.cur!=='F').length} categories not itemised on the region sheets were taken from the summary so the total matches the statement.`)]]:[]),['i',tr('كشف الأرصدة الشهري لا يحوي الفواتير ولا تواريخ الاستحقاق، فلا تظهر أعمار الديون ولا السقوف والضمانات. استعمل قالب بيانات الديون للصورة الكاملة.','The monthly balances statement has no invoices or due dates, so aging, limits and guarantees are not shown. Use the debts data template for the full picture.')]],sheets:[{k:'ledger',sheet:P.sheet||'',rows:cust.length,missing:[]}],file:P.file}}
+  return {T:'ar',v:2,src:'ledger',wu:P.wu||'',from,to:P.asOf,cust,guar:[],inv:[],pay:[],bnc:[],act:[],sch:[],prov:[],note:[],off:[],age:[],warn:[...(LL.added.length?[['i',tr(`${LL.added.filter(c=>c.cur!=='F').length} فئة غير مفصّلة في أوراق المناطق أُخذت من الخلاصة (${[...new Set(LL.added.map(c=>c.g))].join('، ')})، ليطابق الإجمالي الكشف.`,`${LL.added.filter(c=>c.cur!=='F').length} categories not itemised on the region sheets were taken from the summary so the total matches the statement.`)]]:[]),['i',tr('كشف الأرصدة الشهري لا يحوي الفواتير ولا تواريخ الاستحقاق، فلا تظهر أعمار الديون ولا السقوف والضمانات. استعمل قالب بيانات الديون للصورة الكاملة.','The monthly balances statement has no invoices or due dates, so aging, limits and guarantees are not shown. Use the debts data template for the full picture.')]],sheets:[{k:'ledger',sheet:P.sheet||'',rows:cust.length,missing:[]}],file:P.file}}
 
 /* ---------- analysis ---------- */
 const by=(arr,k)=>{const m=new Map();arr.forEach(x=>{const v=x[k];if(!m.has(v))m.set(v,[]);m.get(v).push(x)});return m};
@@ -365,6 +405,7 @@ const sum=(arr,f)=>arr.reduce((s,x)=>s+((typeof f==="function"?f(x):x[f])||0),0)
 function prep(P){if(P.__c)return P.__c;const to=P.to,from=P.from;const inP=d=>d&&d>=from&&d<=to;
   const I=by(P.inv,'a'),PY=by(P.pay,'a'),G=by(P.guar,'a'),B=by(P.bnc,'a'),A=by(P.act,'a'),S=by(P.sch,'a'),PR=by(P.prov,'a'),N=by(P.note,'a'),O=by(P.off,'a'),AG=new Map(P.age.map(x=>[x.a,x]));
   const days=Math.max(1,ddiff(to,from)+1);
+  const EM=needExt(P)?extMap(P):null;const dupN=new Map();if(EM)P.cust.forEach(c=>{const n=nameKey(c.n);[n+'|'+rgTag(c.rg||c.a),n].forEach(k=>dupN.set(k,(dupN.get(k)||0)+1))});
   const cs=P.cust.map(c0=>{const c=Object.assign({},c0);c.gov=isGov(c.cat);c.pubT=c.gov?pubType(c):'';
     const inv=I.get(c.a)||[];const ag={b0:0,b1:0,b2:0,b3:0,b4:0,b5:0};let oldest=0;
     if(inv.length){inv.forEach(i=>{if(!(i.rem>0))return;const d=i.due?ddiff(to,i.due):0;ag[bucketOf(d)]+=i.rem;if(d>oldest)oldest=d});c.bal=sum(inv,'rem');c.aged=true}
@@ -383,9 +424,15 @@ function prep(P){if(P.__c)return P.__c;const to=P.to,from=P.from;const inP=d=>d&
     c.offs=O.get(c.a)||[];c.inv=inv;
     c.util=c.lim>0?c.bal*100/c.lim:null;c.overLim=c.lim>0&&c.bal>c.lim;c.cov=P.guar.length&&c.bal>0?c.gv*100/c.bal:null;
     c.dso=c.sales>0&&c.bal>0?c.bal/c.sales*days:null;
+    c.qS=QZ();c.qB=QZ();c.qO=QZ();c.qSrc='';
+    inv.forEach(i=>{if(!(i.q>0))return;if(inP(i.d))qAdd(c.qS,i.q,i.u,i.p);
+      if(i.rem>0&&i.v>0){const f=Math.min(1,i.rem/i.v);qAdd(c.qB,i.q,i.u,i.p,f);if(i.due&&ddiff(to,i.due)>0)qAdd(c.qO,i.q,i.u,i.p,f)}});
+    if(qHas(c.qS)||qHas(c.qB))c.qSrc='inv';
+    else if(c.wq>0){qAdd(c.qS,c.wq,P.wu||'لتر','');c.qSrc='ledger'}
+    else if(EM){const nk=nameKey(c.n),t=rgTag(c.rg||c.a);const hit=EM.get('a:'+String(c.a).trim())||(t&&dupN.get(nk+'|'+t)===1?EM.get('n:'+nk+'|'+t):null)||(dupN.get(nk)===1?EM.get('n:'+nk+'|'):null);if(hit){qMerge(c.qS,hit);c.qSrc='sales'}}
     c.step=nextStep(c);c.risk=c.ag.b5*4+c.ag.b4*3+c.ag.b3*2+c.ag.b2+c.ag.b1*0.3+(c.overLim?c.bal-c.lim:0)+(c.st==='default'?c.bal*0.5:0);
     return c});
-  return P.__c={cs,days,map:new Map(cs.map(c=>[c.a,c]))}}
+  return P.__c={cs,days,map:new Map(cs.map(c=>[c.a,c])),qSrc:cs.some(c=>c.qSrc==='inv')?'inv':cs.some(c=>c.qSrc==='ledger')?'ledger':cs.some(c=>c.qSrc==='sales')?'sales':''}}
 function schState(to,s){const dueN=!s.first||s.first>to?0:Math.min(s.n,Math.floor(monthsBetween(s.first,to)/s.every)+1);const dueAmt=Math.min(s.v,dueN*s.inst);
   const comp=dueAmt>0?Math.min(100,s.paid*100/dueAmt):100;const st=s.paid>=s.v-0.01?'done':comp>=95?'ok':comp>=50?'late':'broken';
   const next=dueN<s.n?addMonths(s.first,dueN*s.every):'';return Object.assign({},s,{dueN,dueAmt,comp,st,rem:Math.max(0,s.v-s.paid),next})}
@@ -419,9 +466,11 @@ function analyze(P,u){const X=prep(P);const q=norm(u.q||'');
   A.hasG=list.some(c=>c.gs.length>0);A.gv=sum(list,'gv');A.cov=A.total?A.gv*100/A.total:null;A.gCovered=sum(pos,c=>Math.min(c.bal,c.gv));A.unsecured=A.total-A.gCovered;
   A.gExp=list.flatMap(c=>c.gExp.map(g=>Object.assign({c},g)));A.gSoon=list.flatMap(c=>c.gSoon.map(g=>Object.assign({c},g))).sort((a,b)=>a.exp.localeCompare(b.exp));
   A.top=pos.slice().sort((a,b)=>b.bal-a.bal).slice(0,10);A.top10=sum(A.top,'bal');
-  A.byCat=[...by(pos,'cat').entries()].map(([k,l])=>({k,l,bal:sum(l,'bal'),over:sum(l,'over'),n:l.length})).sort((a,b)=>b.bal-a.bal);
-  A.byRg=[...by(pos,'rg').entries()].map(([k,l])=>({k,l,bal:sum(l,'bal'),over:sum(l,'over'),n:l.length})).sort((a,b)=>b.bal-a.bal);
-  A.byWh=[...by(pos,'wh').entries()].filter(([k])=>k).map(([k,l])=>({k,bal:sum(l,'bal'),over:sum(l,'over'),n:l.length})).sort((a,b)=>b.bal-a.bal);
+  A.qSrc=X.qSrc;A.qS=qSum(list,'qS');A.qB=qSum(pos,'qB');A.qO=qSum(pos,'qO');A.hasQB=qHas(A.qB);A.hasQS=qHas(A.qS);A.hasQ=A.hasQB||A.hasQS;A.qN=list.filter(c=>qHas(c.qS)||qHas(c.qB)).length;
+  const grp=([k,l])=>({k,l,bal:sum(l,'bal'),over:sum(l,'over'),n:l.length,qB:qSum(l,'qB'),qS:qSum(l,'qS')});
+  A.byCat=[...by(pos,'cat').entries()].map(grp).sort((a,b)=>b.bal-a.bal);
+  A.byRg=[...by(pos,'rg').entries()].map(grp).sort((a,b)=>b.bal-a.bal);
+  A.byWh=[...by(pos,'wh').entries()].filter(([k])=>k).map(grp).sort((a,b)=>b.bal-a.bal);
   A.bySt=Object.keys(STATUS).map(k=>{const l=list.filter(c=>c.st===k);return {k,n:l.length,bal:sum(l,c=>Math.max(0,c.bal))}});
   const inP=d=>d&&d>=P.from&&d<=P.to;const ids=new Set(list.map(c=>c.a));const mine=x=>ids.has(x.a);
   A.byM=Object.keys(METHOD).map(k=>({k,v:sum(P.pay.filter(p=>mine(p)&&inP(p.d)&&p.m===k),'v')}));
@@ -479,6 +528,13 @@ function sectors(P,u){const g=analyze(P,Object.assign({},u,{sec:'gov'})),p=analy
 .db-top .nm{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.db-top .nm small{color:var(--muted)}
 .db-top .tk{height:12px;display:flex;border-radius:4px;overflow:hidden;background:color-mix(in srgb,var(--line) 50%,transparent)}
 .db-top .tk span{display:block;height:100%}.db-top .vv{text-align:end;font-variant-numeric:tabular-nums;font-weight:600}
+.db-top.q .r{grid-template-columns:22px minmax(110px,30%) 1fr 112px}.db-top .vv small{display:block;font-weight:400;font-size:11px;color:var(--muted);white-space:nowrap}
+.db-qv{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:10px}
+.db-qv>div{border:1px solid var(--line);border-radius:12px;padding:10px 12px;display:grid;gap:2px;border-inline-start:4px solid var(--accent)}
+.db-qv>div.warn{border-inline-start-color:var(--warn)}.db-qv>div.ok{border-inline-start-color:var(--ok)}
+.db-qv .l{font-size:12.5px;color:var(--muted);font-weight:600}.db-qv .a{font-family:var(--f-display);font-size:20px;font-variant-numeric:tabular-nums}.db-qv .a small{font-size:12px;color:var(--muted);margin-inline-start:4px}
+.db-qv .q{font-size:15px;font-weight:600;font-variant-numeric:tabular-nums;color:var(--accent)}.db-qv .f{font-size:11.5px;color:var(--muted);line-height:1.6}
+.sm-tbl td .db-q2{display:block;font-size:11px;color:var(--muted);font-weight:400}
 .db-mini{display:grid;grid-template-columns:repeat(auto-fit,minmax(128px,1fr));gap:8px;margin:2px 0 10px}
 .db-mini>div{border:1px solid var(--line);border-radius:10px;padding:8px 10px;display:grid;gap:1px}
 .db-mini b{font-size:17px;font-variant-numeric:tabular-nums;font-family:var(--f-display)}.db-mini span{font-size:11.5px;color:var(--muted)}
@@ -502,7 +558,7 @@ function sectors(P,u){const g=analyze(P,Object.assign({},u,{sec:'gov'})),p=analy
 .db-tag{display:inline-block;font-size:11px;padding:1px 7px;border-radius:999px;border:1px solid var(--line);color:var(--muted);margin-inline-start:4px;white-space:nowrap}
 .db-tag.g{border-color:var(--gv);color:var(--gv)}
 @media (max-width:1100px){.db-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}}
-@media (max-width:720px){.db-kpis{grid-template-columns:1fr 1fr;gap:8px}.db-kpi .v{font-size:20px}.db-sector{grid-template-columns:1fr}.db-top .r{grid-template-columns:22px minmax(80px,36%) 1fr 62px}.db-seg button{padding:0 9px}}
+@media (max-width:720px){.db-kpis{grid-template-columns:1fr 1fr;gap:8px}.db-kpi .v{font-size:20px}.db-sector{grid-template-columns:1fr}.db-top .r{grid-template-columns:22px minmax(80px,36%) 1fr 62px}.db-top.q .r{grid-template-columns:22px minmax(70px,30%) 1fr 96px}.db-seg button{padding:0 9px}}
 @media print{.db-seg,.sm-bar{display:none}.db-kpi,.panel{break-inside:avoid}}
 `;document.head.appendChild(st)})();
 
@@ -583,7 +639,9 @@ function view(){
   const banner=ST.local?`<div class="banner info" style="margin-bottom:10px">${esc(tr(`عرض مؤقت للملف «${ST.local.file}» على هذا الجهاز فقط، ولم يُحفظ في المنظومة.`,`Temporary view of “${ST.local.file}” on this device only; not saved.`))}</div>`:'';
   const all=SC.g.total+SC.p.total;const allOver=SC.g.over+SC.p.over;
   const sub=esc(tr(`الفترة ${fdi(P.from)} – ${fdi(P.to)} · الأعمار في ${fdi(P.to)} · ${fn(X.cs.length)} زبونًا · ${fn(P.inv.length)} فاتورة · ${fn(P.pay.length)} دفعة`,`Period ${fdi(P.from)} – ${fdi(P.to)} · aging at ${fdi(P.to)} · ${fn(X.cs.length)} customers · ${fn(P.inv.length)} invoices · ${fn(P.pay.length)} payments`));
-  const extra=`<div class="db-sub"><span><i class="p"></i>${esc(secName('priv'))} <b>${big(SC.p.total)}</b> (${pct(SC.p.total,all)}%)</span><span><i class="g"></i>${esc(secName('gov'))} <b>${big(SC.g.total)}</b> (${pct(SC.g.total,all)}%)</span>${SC.p.aged||SC.g.aged?`<span>${esc(tr('متأخر','Overdue'))} <b>${big(allOver)}</b> (${pct(allOver,all)}%)</span>`:''}</div>`;
+  const extra=`<div class="db-sub"><span><i class="p"></i>${esc(secName('priv'))} <b>${big(SC.p.total)}</b> (${pct(SC.p.total,all)}%)</span><span><i class="g"></i>${esc(secName('gov'))} <b>${big(SC.g.total)}</b> (${pct(SC.g.total,all)}%)</span>${SC.p.aged||SC.g.aged?`<span>${esc(tr('متأخر','Overdue'))} <b>${big(allOver)}</b> (${pct(allOver,all)}%)</span>`:''}${(()=>{const qb=qMerge(qMerge(QZ(),SC.p.qB),SC.g.qB),qs=qMerge(qMerge(QZ(),SC.p.qS),SC.g.qS);
+    return qHas(qb)?`<span>${esc(tr('الكمية غير المسددة','Unpaid quantity'))} <b>${esc(qTxt(qb))}</b></span>`:qHas(qs)?`<span>${esc(tr('كمية الفترة','Period quantity'))} <b>${esc(qTxt(qs))}</b></span>`:''})()}</div>`;
+  if(needExt(P))askExt();
   const L1=snaps();const cats=uniqK(X.cs.map(c=>c.cat)),rgs=uniq(X.cs.map(c=>c.rg)),whs=uniq(X.cs.map(c=>c.wh));
   const filtered=u.cat||u.rg||u.wh||u.st||u.q;
   const bar=`<div class="sm-bar">
@@ -598,14 +656,28 @@ function view(){
   const mix=u.sec==='all'&&SC.g.total&&SC.p.total?`<div class="banner" style="margin-bottom:12px">${esc(tr('تعرض المؤشرات القطاعين معًا. ديون الجهات الحكومية تتصرّف بشكل مختلف (الدعم والمقاصّة)، وخلطها مع القطاع الخاص يشوّه نسب التأخر والتحصيل؛ اقرأ كل قطاع منفصلًا.','These figures mix both sectors. Government debts behave differently (subsidy and offsets); mixing them with the private sector distorts the overdue and collection ratios. Read each sector on its own.'))}</div>`:'';
   if(!A.n)return `<div class="db-page">`+head+banner+heroHtml(sub,big(all),tr(`إجمالي الذمم · ${U()}`,`Total receivables · ${U()}`),extra)+bar+`<div class="panel empty"><b>${esc(tr('لا يوجد زبائن','No customers'))}</b> ${esc(tr('ضمن التصفية الحالية.','for the current filter.'))}</div></div>`;
   return `<div class="db-page">`+head+banner+heroHtml(sub,big(all),tr(`إجمالي الذمم · ${U()}`,`Total receivables · ${U()}`),extra)+bar+mix+kpiRow(A,P)+
-   `<div class="an-grid sm-root">${agingPanel(A)}${sectorPanel(SC,P)}${topPanel(A)}${limitPanel(A)}${guarPanel(A)}${collPanel(A,P)}${mixPanel(A)}${actionsPanel(A)}${govPanel(A,u)}${trendPanel(L1,u)}${readingPanel(A,SC,P,u)}${prioPanel(A)}${tablePanel(A,u)}</div></div>`}
+   `<div class="an-grid sm-root">${qtyPanel(A,P)}${agingPanel(A)}${sectorPanel(SC,P)}${topPanel(A)}${limitPanel(A)}${guarPanel(A)}${collPanel(A,P)}${mixPanel(A)}${actionsPanel(A)}${govPanel(A,u)}${trendPanel(L1,u)}${readingPanel(A,SC,P,u)}${prioPanel(A)}${tablePanel(A,u)}</div></div>`}
 function uniqK(arr){return [...new Set(arr.filter(Boolean))].sort((a,b)=>catName(a).localeCompare(catName(b),'ar'))}
 
+/* the quantity a row shows beside its balance: what is still unpaid when the invoices tell it, else the period's quantity */
+const cQ=c=>qHas(c.qB)?c.qB:c.qS;
+const qSrcNote=A=>A.qSrc==='inv'?tr('الكميات من ورقة «الفواتير»: كمية كل فاتورة، والكمية غير المسددة = كمية الفاتورة × المتبقي ÷ قيمتها. المحروقات بالمتر المكعب.','Quantities come from the «Invoices» sheet: each invoice quantity; unpaid quantity = invoice quantity × remaining ÷ value. Fuels in cubic metres.')
+  :A.qSrc==='ledger'?tr('الكميات من عمود «الكمية» في كشف الأرصدة الشهري (كمية مسحوبات الشهر).','Quantities come from the «Quantity» column of the monthly statement (the withdrawals of the month).')
+  :A.qSrc==='sales'?tr(`ملف الديون بلا كميات؛ كمية الفترة مأخوذة من بيانات «تحليل المبيعات» للأشهر نفسها، للزبائن المطابقين بالاسم أو رقم الحساب (${fn(A.qN)} من ${fn(A.n)}).`,`The debts file carries no quantities; the period quantity comes from the «Sales analysis» data of the same months, for customers matched by name or account (${fn(A.qN)} of ${fn(A.n)}).`):'';
+function qtyPanel(A,P){const led=P.src==='ledger';const sT=led?tr('مسحوبات الفترة','Withdrawals in the period'):tr('المبيعات الآجلة في الفترة','Credit sales in the period');
+  if(!A.hasQ)return `<section class="panel an-wide"><h3 class="section-title">${esc(tr('الكمية والقيمة','Quantity and value'))} <small>${esc(tr('كل مبلغ ومعه كميته','every amount with its quantity'))}</small></h3>
+   <div class="banner" style="margin:0">${esc(led?tr('كشف الأرصدة الشهري المستورد يحمل المبالغ فقط. لتظهر الكمية بجانب كل مبلغ: أضف في الكشف عمود «الكمية» (كمية مسحوبات الشهر باللتر) بجانب «المسحوبات»، أو استورد «قالب بيانات الديون» وفيه ورقة «الفواتير» بعمودي «الكمية» و«الوحدة»، أو استورد تقرير Sales_Report للأشهر نفسها في «تحليل المبيعات».','The imported monthly statement carries amounts only. To show the quantity beside each amount: add a «Quantity» column (the month\'s withdrawals in litres) next to «Withdrawals», or import the debts data template with the «Invoices» sheet (Quantity and Unit columns), or import the Sales_Report of the same months in «Sales analysis».')
+     :tr('الملف المستورد بلا كميات. املأ عمودي «الكمية» و«الوحدة» في ورقة «الفواتير» لتظهر الكمية بجانب كل مبلغ.','The imported file has no quantities. Fill the «Quantity» and «Unit» columns of the «Invoices» sheet to show the quantity beside each amount.'))}</div></section>`;
+  const price=(v,Q)=>Q.m>0.0005&&v>0?`<span class="f">${esc(tr(`متوسط ${n0(v/Q.m)} ${U()} للمتر المكعب`,`average ${n0(v/Q.m)} ${U()} per cubic metre`))}</span>`:'';
+  const card=(l,v,Q,cls,f)=>`<div class="${cls||''}"><span class="l">${esc(l)}</span><span class="a">${big(v)}<small>${esc(U())}</small></span><span class="q">${esc(qTxt(Q))}</span>${f||''}</div>`;
+  return `<section class="panel an-wide"><h3 class="section-title">${esc(tr('الكمية والقيمة','Quantity and value'))} <small>${esc(tr('كل مبلغ ومعه كميته','every amount with its quantity'))}</small></h3>
+   <div class="db-qv">${A.hasQB?card(tr('الذمم غير المسددة','Unpaid receivables'),A.total,A.qB,'',price(A.total,A.qB)):''}${A.hasQB&&A.aged?card(tr('المتأخر عن موعده','Overdue'),A.over,A.qO,'warn',price(A.over,A.qO)):''}${A.hasQS?card(sT,A.sales,A.qS,'ok',A.qSrc==='sales'?'':price(A.sales,A.qS)):''}</div>
+   <p class="db-note">${esc(qSrcNote(A))}</p></section>`}
 function kpiRow(A,P){const days=A.days;
   return `<div class="db-kpis">
-   ${kpi(tr('إجمالي الذمم','Total receivables'),`${big(A.total)}<small>${esc(U())}</small>`,tr('مجموع أرصدة الزبائن','Sum of customer balances'),esc(tr(`${fn(A.nDebt)} زبونًا مدينًا`,`${fn(A.nDebt)} customers owe`))+(A.credit?` · <span class="muted">${esc(tr('أرصدة دائنة','credit balances'))} ${big(A.credit)}</span>`:''),'')}
+   ${kpi(tr('إجمالي الذمم','Total receivables'),`${big(A.total)}<small>${esc(U())}</small>`,tr('مجموع أرصدة الزبائن','Sum of customer balances'),esc(tr(`${fn(A.nDebt)} زبونًا مدينًا`,`${fn(A.nDebt)} customers owe`))+(A.hasQB?` · <b>${esc(qTxt(A.qB))}</b>`:'')+(A.credit?` · <span class="muted">${esc(tr('أرصدة دائنة','credit balances'))} ${big(A.credit)}</span>`:''),'')}
    ${kpi(tr('نسبة الديون المتأخرة','Overdue ratio'),A.overR==null?'—':P1(A.overR),tr('المتأخر ÷ إجمالي الذمم','Overdue ÷ total receivables'),A.overR==null?esc(tr('تحتاج الفواتير أو ورقة الأعمار','needs invoices or the aging sheet')):esc(tr(`متأخر ${big(A.over)} · أكثر من 90 يومًا ${big(A.o90)}`,`overdue ${big(A.over)} · over 90 days ${big(A.o90)}`)),tone(A.overR,25,50),A.overR)}
-   ${kpi(tr('متوسط فترة التحصيل (DSO)','Days sales outstanding (DSO)'),A.dso==null?'—':`${fn(Math.round(A.dso))}<small>${esc(tr('يوم','days'))}</small>`,tr(`(الذمم ÷ المبيعات الآجلة) × ${days} يوم`,`(receivables ÷ credit sales) × ${days} days`),A.dso==null?esc(tr('لا مبيعات آجلة في الفترة','no credit sales in the period')):esc(tr(`مبيعات آجلة ${big(A.sales)}`,`credit sales ${big(A.sales)}`)),tone(A.dso,60,120))}
+   ${kpi(tr('متوسط فترة التحصيل (DSO)','Days sales outstanding (DSO)'),A.dso==null?'—':`${fn(Math.round(A.dso))}<small>${esc(tr('يوم','days'))}</small>`,tr(`(الذمم ÷ المبيعات الآجلة) × ${days} يوم`,`(receivables ÷ credit sales) × ${days} days`),A.dso==null?esc(tr('لا مبيعات آجلة في الفترة','no credit sales in the period')):esc(tr(`مبيعات آجلة ${big(A.sales)}`,`credit sales ${big(A.sales)}`))+(A.hasQS?` · ${esc(qTxt(A.qS))}`:''),tone(A.dso,60,120))}
    ${kpi(tr('نسبة التحصيل','Collection ratio'),A.collR==null?'—':P1(A.collR),tr('المحصَّل ÷ المستحق في الفترة','Collected ÷ due in the period'),A.collR==null?esc(P.src==='ledger'?tr(`محصّل ${big(A.coll)}؛ المستحق يحتاج الفواتير بتواريخ استحقاقها`,`Collected ${big(A.coll)}; what was due needs invoices with due dates`):tr('تحتاج ورقة التحصيلات','needs the collections sheet')):esc(tr(`محصّل ${big(A.coll)} من ${big(A.due)}`,`collected ${big(A.coll)} of ${big(A.due)}`)),tone(A.collR,80,50,false),A.collR)}
    ${kpi(tr('استخدام سقف الائتمان','Credit-limit use'),A.util==null?'—':P1(A.util),tr('رصيد الزبون ÷ سقفه','Customer balance ÷ limit'),A.util==null?esc(tr('لا سقوف في ورقة الزبائن','no limits in Customers')):esc(tr(`${big(A.limBal)} من سقوف ${big(A.lim)}`,`${big(A.limBal)} of ${big(A.lim)} limits`)),tone(A.util,80,100),A.util)}
    ${kpi(tr('الزبائن المتجاوزون للسقف','Customers over limit'),A.hasLim?fn(A.overLim.length):'—',tr('الرصيد أكبر من السقف','Balance above the limit'),A.hasLim?esc(tr(`التجاوز ${big(A.overLimV)} ${U()}`,`over by ${big(A.overLimV)} ${U()}`)):'',A.hasLim?(A.overLim.length?'crit':'ok'):'')}
@@ -624,6 +696,7 @@ function agingPanel(A){if(!A.aged)return `<section class="panel an-wide"><h3 cla
 function sectorPanel(SC,P){const g=SC.g,p=SC.p;if(!g.n||!p.n)return '';
   const col=(k,A)=>`<div class="${k==='gov'?'g':''}"><h4>${esc(secName(k))}</h4><dl>
     <dt>${esc(tr('إجمالي الذمم','Receivables'))}</dt><dd>${big(A.total)}</dd>
+    ${A.hasQB?`<dt>${esc(tr('الكمية غير المسددة','Unpaid quantity'))}</dt><dd>${qH(A.qB)}</dd>`:''}${A.hasQS?`<dt>${esc(tr('كمية الفترة','Period quantity'))}</dt><dd>${qH(A.qS)}</dd>`:''}
     <dt>${esc(tr('نسبة المتأخر','Overdue ratio'))}</dt><dd>${P1(A.overR)}</dd>
     <dt>${esc(tr('أكثر من 180 يومًا','Over 180 days'))}</dt><dd>${big(A.ag.b5)}</dd>
     <dt>DSO</dt><dd>${A.dso==null?'—':fn(Math.round(A.dso))+' '+esc(tr('يوم','d'))}</dd>
@@ -631,10 +704,10 @@ function sectorPanel(SC,P){const g=SC.g,p=SC.p;if(!g.n||!p.n)return '';
     <dt>${esc(tr('عدد الزبائن المدينين','Customers owing'))}</dt><dd>${fn(A.nDebt)}</dd></dl></div>`;
   return `<section class="panel"><h3 class="section-title">${esc(tr('القطاع الخاص والجهات الحكومية','Private sector vs government'))} <small>${esc(tr('كل قطاع بمؤشراته','each sector on its own'))}</small></h3>
    ${stack([{l:secName('priv'),v:p.total,k:'k-pv'},{l:secName('gov'),v:g.total,k:'k-gv'}])}<div class="db-sector" style="margin-top:10px">${col('priv',p)}${col('gov',g)}</div></section>`}
-function topPanel(A){if(!A.top.length)return '';const mx=Math.max(...A.top.map(c=>c.bal),1);
-  return `<section class="panel"><h3 class="section-title">${esc(tr('أكبر 10 مدينين','Top 10 debtors'))} <small>${esc(tr('حسب الرصيد · الجزء الداكن متأخر · اضغط للتفاصيل','by balance · dark part overdue · click for details'))}</small></h3>
-   <div class="db-top">${A.top.map((c,i)=>{const cu=Math.max(0,c.bal-c.over);return `<div class="r" data-db-acct="${esc(c.a)}" tabindex="0" role="button" data-tip="${esc(`${c.n} (${c.a}): ${n0(c.bal)} ${U()} · ${tr('متأخر','overdue')} ${n0(c.over)}`)}"><span class="rk">${i+1}</span><span class="nm">${esc(c.n)} <small>${esc(catName(c.cat))}</small></span>
-     <span class="tk"><span class="k-b0" style="width:${cu*100/mx}%"></span><span class="k-b4" style="width:${c.over*100/mx}%"></span></span><span class="vv">${big(c.bal)}</span></div>`}).join('')}</div>
+function topPanel(A){if(!A.top.length)return '';const mx=Math.max(...A.top.map(c=>c.bal),1);const hq=A.top.some(c=>qHas(cQ(c)));
+  return `<section class="panel"><h3 class="section-title">${esc(tr('أكبر 10 مدينين','Top 10 debtors'))} <small>${esc(hq?tr('الرصيد وتحته الكمية · الجزء الداكن متأخر · اضغط للتفاصيل','balance with its quantity · dark part overdue · click for details'):tr('حسب الرصيد · الجزء الداكن متأخر · اضغط للتفاصيل','by balance · dark part overdue · click for details'))}</small></h3>
+   <div class="db-top${hq?' q':''}">${A.top.map((c,i)=>{const cu=Math.max(0,c.bal-c.over);return `<div class="r" data-db-acct="${esc(c.a)}" tabindex="0" role="button" data-tip="${esc(`${c.n} (${c.a}): ${n0(c.bal)} ${U()} · ${tr('متأخر','overdue')} ${n0(c.over)}${qHas(cQ(c))?' · '+(qHas(c.qB)?tr('الكمية غير المسددة','unpaid quantity'):tr('كمية الفترة','period quantity'))+' '+qTxt(cQ(c),true):''}`)}"><span class="rk">${i+1}</span><span class="nm">${esc(c.n)} <small>${esc(catName(c.cat))}</small></span>
+     <span class="tk"><span class="k-b0" style="width:${cu*100/mx}%"></span><span class="k-b4" style="width:${c.over*100/mx}%"></span></span><span class="vv">${big(c.bal)}${hq?`<small>${qH(cQ(c))}</small>`:''}</span></div>`}).join('')}</div>
    <div class="sm-legend" style="margin-top:8px"><span><i class="k-b0"></i>${esc(tr('غير مستحق','Not due'))}</span><span><i class="k-b4"></i>${esc(tr('متأخر','Overdue'))}</span></div></section>`}
 function limitPanel(A){if(!A.hasLim)return '';const L0=A.list.filter(c=>c.lim>0);const band=(lo,hi)=>L0.filter(c=>c.util>=lo&&c.util<hi);
   const B=[[tr('أقل من 50%','Under 50%'),band(-1e9,50),'k-b0'],[tr('50% – 80%','50–80%'),band(50,80),'k-b1'],[tr('80% – 100%','80–100%'),band(80,100.0001),'k-b2'],[tr('فوق السقف','Over the limit'),L0.filter(c=>c.overLim),'k-b4']];
@@ -678,9 +751,10 @@ function govPanel(A,u){if(u.sec==='priv')return '';const G=A.list.filter(c=>c.go
     <tbody>${A.offs.slice().sort((a,b)=>(b.d||'').localeCompare(a.d||'')).slice(0,10).map(o=>`<tr data-db-acct="${esc(o.c.a)}" tabindex="0"><td class="t-strong">${esc(o.c.n)}</td><td>${fdi(o.d)}</td><td class="n">${o.sub?n0(o.sub):'—'}</td><td class="n">${n0(o.v)}</td><td><span class="pill p-${o.st==='done'?'ok':'warn'}">${esc(o.st==='done'?tr('منفذة','Executed'):tr('قيد الإجراء','Pending'))}</span></td><td>${esc(o.ref||'—')}</td></tr>`).join('')}</tbody></table></div>`:''}
    <p class="db-note">${esc(tr('المقاصّة المنفذة التي سُجّلت دفعةً بطريقة «مقاصّة مع الدولة» في ورقة التحصيلات تدخل في نسبة التحصيل؛ أرقام هذه الورقة للمتابعة ولا تُضاف مرة ثانية.','Executed offsets recorded as «offset with the state» payments are part of the collection ratio; this sheet is for follow-up and is not added twice.'))}</p></section>`}
 function mixPanel(A){if(A.byCat.length<2&&A.byRg.length<2&&A.byWh.length<2)return '';
-  const B=(rows,name)=>bars(rows.slice(0,10).map(x=>({l:name(x.k),v:x.bal,tip:`${name(x.k)}: ${n0(x.bal)} ${U()} · ${tr('متأخر','overdue')} ${pct(x.over,x.bal)}% · ${x.n} ${tr('زبون','customers')}`})),{fmt:big});
+  const B=(rows,name)=>bars(rows.slice(0,10).map(x=>({l:name(x.k),v:x.bal,tip:`${name(x.k)}: ${n0(x.bal)} ${U()}${qHas(x.qB)||qHas(x.qS)?' · '+tr('الكمية','quantity')+' '+qTxt(qHas(x.qB)?x.qB:x.qS,true):''} · ${tr('متأخر','overdue')} ${pct(x.over,x.bal)}% · ${x.n} ${tr('زبون','customers')}`})),{fmt:big});
+  const QT=(rows,name)=>rows.some(x=>qHas(x.qB)||qHas(x.qS))?`<p class="db-note" style="margin:2px 0 8px">${rows.slice(0,10).filter(x=>qHas(x.qB)||qHas(x.qS)).map(x=>`${esc(name(x.k))}: <b class="num">${esc(qTxt(qHas(x.qB)?x.qB:x.qS))}</b>`).join(' · ')}</p>`:'';
   return `<section class="panel"><h3 class="section-title">${esc(tr('توزيع الذمم','Receivables mix'))} <small>${esc(tr('حسب الفئة والمنطقة والمستودع','by category, region and warehouse'))}</small></h3>
-   ${A.byCat.length>1?`<h4 class="db-h4">${esc(tr('الفئة','Category'))}</h4>${B(A.byCat,catName)}`:''}${A.byRg.length>1?`<h4 class="db-h4">${esc(tr('المنطقة','Region'))}</h4>${B(A.byRg,k=>k||tr('غير محددة','Unspecified'))}`:''}${A.byWh.length>1?`<h4 class="db-h4">${esc(tr('المستودع','Warehouse'))}</h4>${B(A.byWh,k=>k)}`:''}</section>`}
+   ${A.byCat.length>1?`<h4 class="db-h4">${esc(tr('الفئة','Category'))}</h4>${B(A.byCat,catName)}${QT(A.byCat,catName)}`:''}${A.byRg.length>1?`<h4 class="db-h4">${esc(tr('المنطقة','Region'))}</h4>${B(A.byRg,k=>k||tr('غير محددة','Unspecified'))}${QT(A.byRg,k=>k||tr('غير محددة','Unspecified'))}`:''}${A.byWh.length>1?`<h4 class="db-h4">${esc(tr('المستودع','Warehouse'))}</h4>${B(A.byWh,k=>k)}${QT(A.byWh,k=>k)}`:''}</section>`}
 function trendPanel(L1,u){if(L1.length<2)return '';const pts=L1.map(P=>{const A=analyze(P,u);return {P,A}});
   return `<section class="panel an-wide"><h3 class="section-title">${esc(tr('تطوّر الذمم','Receivables trend'))} <small>${esc(secName(u.sec))} · ${esc(U())}</small></h3>
    ${colChart(pts.map(({P,A})=>({l:mLabel(P.to),y:A.total,tip:`${mLabel(P.to)}: ${n0(A.total)} ${U()}`})),tr('تطور الذمم','Receivables trend'))}
@@ -688,6 +762,8 @@ function trendPanel(L1,u){if(L1.length<2)return '';const pts=L1.map(P=>{const A=
    <tbody>${pts.slice().reverse().map(({P,A})=>`<tr><td>${esc(mLabel(P.to))}</td><td class="n">${n0(A.total)}</td><td class="n">${P1(A.overR)}</td><td class="n">${A.dso==null?'—':fn(Math.round(A.dso))}</td><td class="n">${P1(A.collR)}</td><td class="n">${A.hasLim?fn(A.overLim.length):'—'}</td></tr>`).join('')}</tbody></table></div></section>`}
 function readingPanel(A,SC,P,u){const ins=[];const add=(t,ic,s)=>ins.push([t,ic,s]);
   add('',tr('Σ','Σ'),tr(`إجمالي ذمم ${secName(u.sec)} <b>${n0(A.total)}</b> ${U()} على <b>${fn(A.nDebt)}</b> زبونًا مدينًا في ${fdi(P.to)}.`,`${secName(u.sec)} receivables: <b>${n0(A.total)}</b> ${U()} across <b>${fn(A.nDebt)}</b> customers on ${fdi(P.to)}.`));
+  if(A.hasQB)add('','▤',tr(`هذه الذمم تقابل كمية غير مسددة قدرها <b>${esc(qTxt(A.qB,true))}</b>${qHas(A.qO)?`، منها <b>${esc(qTxt(A.qO,true))}</b> تجاوزت موعد سدادها`:''}.`,`These receivables stand for an unpaid quantity of <b>${esc(qTxt(A.qB,true))}</b>${qHas(A.qO)?`, of which <b>${esc(qTxt(A.qO,true))}</b> is past its due date`:''}.`));
+  else if(A.hasQS)add('','▤',tr(`كمية الفترة <b>${esc(qTxt(A.qS,true))}</b> مقابل ${P.src==='ledger'?'مسحوبات':'مبيعات آجلة'} بقيمة <b>${n0(A.sales)}</b> ${U()}.`,`The period quantity is <b>${esc(qTxt(A.qS,true))}</b> against ${P.src==='ledger'?'withdrawals':'credit sales'} of <b>${n0(A.sales)}</b> ${U()}.`));
   if(A.overR!=null)add(A.overR>=50?'c':A.overR>=25?'w':'o','%',tr(`المتأخر <b>${P1(A.overR)}</b> من الذمم (${n0(A.over)} ${U()})، منه <b>${n0(A.o90)}</b> فوق 90 يومًا و<b>${n0(A.ag.b5)}</b> مشكوك في تحصيله (أكثر من 180 يومًا).`,`Overdue is <b>${P1(A.overR)}</b> of receivables (${n0(A.over)} ${U()}); <b>${n0(A.o90)}</b> is over 90 days and <b>${n0(A.ag.b5)}</b> is doubtful (over 180).`));
   if(A.dso!=null){const t=Math.round(A.dso);const terms=A.list.filter(c=>c.terms>0);const avgT=terms.length?Math.round(sum(terms,c=>c.terms*Math.max(0,c.bal))/Math.max(1,sum(terms,c=>Math.max(0,c.bal)))):0;
     add(avgT&&t>avgT*1.25?'w':'o','⏱',tr(`متوسط فترة التحصيل <b>${fn(t)}</b> يومًا${avgT?` مقابل مدة سداد متفق عليها متوسطها <b>${avgT}</b> يومًا`:''}.`,`DSO is <b>${fn(t)}</b> days${avgT?` against agreed terms averaging <b>${avgT}</b> days`:''}.`))}
@@ -705,13 +781,13 @@ function prioPanel(A){if(!A.prio.length)return '';
   return `<section class="panel an-wide"><h3 class="section-title">${esc(tr('أولويات المتابعة والتحصيل','Collection priorities'))} <small>${esc(tr('الأقدم والأكبر أولًا · الإجراء المقترح حسب عمر أقدم دين وحالة الحساب','oldest and largest first · step from the oldest debt and the account state'))}</small></h3>
    <div class="tablewrap" style="max-height:none;min-height:0"><table class="sm-tbl"><thead><tr><th class="nosort">#</th><th class="nosort">${esc(tr('الزبون','Customer'))}</th><th class="nosort">${esc(tr('الحالة','Status'))}</th><th class="nosort n">${esc(tr('الرصيد','Balance'))}</th><th class="nosort n">${esc(tr('المتأخر','Overdue'))}</th><th class="nosort n">${esc(tr('أكثر من 90 يومًا','90+ days'))}</th><th class="nosort n">${esc(tr('أقدم تأخر','Oldest'))}</th><th class="nosort">${esc(tr('الإجراء المقترح','Suggested step'))}</th></tr></thead>
    <tbody>${A.prio.slice(0,15).map((c,i)=>`<tr data-db-acct="${esc(c.a)}" tabindex="0"><td class="n">${i+1}</td><td class="t-strong">${esc(c.n)} <small class="muted num">${esc(c.a)}</small>${c.gov?`<span class="db-tag g">${esc(tr('حكومي','gov'))}</span>`:''}</td><td>${stPill(c.st)}</td><td class="n">${n0(c.bal)}</td><td class="n">${n0(c.over)}</td><td class="n ${c.o90?'crit':''}">${n0(c.o90)}</td><td class="n">${c.oldest>0?esc(tr(`${fn(c.oldest)} يومًا`,`${fn(c.oldest)} d`)):'—'}</td><td>${esc(c.step)}</td></tr>`).join('')}</tbody></table></div></section>`}
-const SORT={name:c=>c.n,bal:c=>c.bal,lim:c=>c.lim,util:c=>c.util==null?-1:c.util,over:c=>c.over,o90:c=>c.o90,cov:c=>c.cov==null?-1:c.cov,dso:c=>c.dso==null?-1:c.dso,last:c=>c.lastPay||''};
+const SORT={name:c=>c.n,bal:c=>c.bal,lim:c=>c.lim,util:c=>c.util==null?-1:c.util,over:c=>c.over,o90:c=>c.o90,qb:c=>qNum(c.qB),qs:c=>qNum(c.qS),cov:c=>c.cov==null?-1:c.cov,dso:c=>c.dso==null?-1:c.dso,last:c=>c.lastPay||''};
 function tablePanel(A,u){const K=SORT[u.sort]||SORT.bal;const rows=A.list.slice().sort((a,b)=>{const x=K(a),y=K(b);const r=typeof x==='string'?x.localeCompare(y,'ar'):x-y;return u.dir==='asc'?r:-r});
   const tb=rows.slice(0,u.lim);const th=(k,l,cls='')=>`<th class="${cls}" data-db-sort="${k}" ${u.sort===k?`aria-sort="${u.dir==='asc'?'ascending':'descending'}"`:''}>${esc(l)}</th>`;
   return `<section class="panel an-wide"><h3 class="section-title">${esc(tr('الزبائن','Customers'))} <small>${esc(tr(`${fn(rows.length)} زبونًا · اضغط على الزبون لكشف حسابه`,`${fn(rows.length)} customers · click a customer for the statement`))}</small></h3>
-   <div class="tablewrap" style="max-height:none;min-height:0"><table class="sm-tbl"><thead><tr><th class="nosort">#</th>${th('name',tr('الزبون','Customer'))}<th class="nosort">${esc(tr('الفئة','Category'))}</th><th class="nosort">${esc(tr('الحالة','Status'))}</th>${th('lim',tr('السقف','Limit'),'n')}${th('bal',tr('الرصيد','Balance'),'n')}${th('util',tr('استخدام السقف','Limit use'))}${th('over',tr('المتأخر','Overdue'),'n')}${th('o90',tr('+90 يومًا','90+ days'),'n')}${th('cov',tr('تغطية الضمان','Cover'),'n')}${th('dso','DSO','n')}${th('last',tr('آخر دفعة','Last payment'))}</tr></thead>
-   <tbody>${tb.map((c,i)=>`<tr data-db-acct="${esc(c.a)}" tabindex="0"><td class="n">${i+1}</td><td class="t-strong">${esc(c.n)} <small class="muted num">${esc(c.a)}</small></td><td>${esc(catName(c.cat))}</td><td>${stPill(c.st)}</td><td class="n">${c.lim?n0(c.lim):'—'}</td><td class="n"><b>${n0(c.bal)}</b></td><td>${utilCell(c)}</td><td class="n ${c.over>0?'warn':''}">${c.aged?n0(c.over):'—'}</td><td class="n ${c.o90>0?'crit':''}">${c.aged?n0(c.o90):'—'}</td><td class="n ${c.cov!=null&&c.cov<25&&c.bal>0?'warn':''}">${c.cov==null?'—':Math.round(c.cov)+'%'}</td><td class="n">${c.dso==null?'—':fn(Math.round(c.dso))}</td><td>${c.lastPay?fdi(c.lastPay):'—'}</td></tr>`).join('')}</tbody>
-   <tfoot><tr><td></td><td class="t-strong">${esc(tr('الإجمالي','Total'))}</td><td></td><td></td><td class="n">${n0(A.lim)}</td><td class="n"><b>${n0(sum(rows,'bal'))}</b></td><td>${A.util==null?'':P1(A.util)}</td><td class="n">${n0(A.over)}</td><td class="n">${n0(A.o90)}</td><td class="n">${A.hasG?P1(A.cov):''}</td><td class="n">${A.dso==null?'':fn(Math.round(A.dso))}</td><td></td></tr></tfoot></table></div>
+   <div class="tablewrap" style="max-height:none;min-height:0"><table class="sm-tbl"><thead><tr><th class="nosort">#</th>${th('name',tr('الزبون','Customer'))}<th class="nosort">${esc(tr('الفئة','Category'))}</th><th class="nosort">${esc(tr('الحالة','Status'))}</th>${th('lim',tr('السقف','Limit'),'n')}${th('bal',tr('الرصيد','Balance'),'n')}${A.hasQB?th('qb',tr('الكمية غير المسددة','Unpaid quantity'),'n'):''}${A.hasQS?th('qs',tr('كمية الفترة','Period quantity'),'n'):''}${th('util',tr('استخدام السقف','Limit use'))}${th('over',tr('المتأخر','Overdue'),'n')}${th('o90',tr('+90 يومًا','90+ days'),'n')}${th('cov',tr('تغطية الضمان','Cover'),'n')}${th('dso','DSO','n')}${th('last',tr('آخر دفعة','Last payment'))}</tr></thead>
+   <tbody>${tb.map((c,i)=>`<tr data-db-acct="${esc(c.a)}" tabindex="0"><td class="n">${i+1}</td><td class="t-strong">${esc(c.n)} <small class="muted num">${esc(c.a)}</small></td><td>${esc(catName(c.cat))}</td><td>${stPill(c.st)}</td><td class="n">${c.lim?n0(c.lim):'—'}</td><td class="n"><b>${n0(c.bal)}</b></td>${A.hasQB?`<td class="n">${qH(c.qB)}</td>`:''}${A.hasQS?`<td class="n">${qH(c.qS)}${qHas(c.qS)&&c.sales>0?`<span class="db-q2">${n0(c.sales)} ${esc(U())}</span>`:''}</td>`:''}<td>${utilCell(c)}</td><td class="n ${c.over>0?'warn':''}">${c.aged?n0(c.over):'—'}</td><td class="n ${c.o90>0?'crit':''}">${c.aged?n0(c.o90):'—'}</td><td class="n ${c.cov!=null&&c.cov<25&&c.bal>0?'warn':''}">${c.cov==null?'—':Math.round(c.cov)+'%'}</td><td class="n">${c.dso==null?'—':fn(Math.round(c.dso))}</td><td>${c.lastPay?fdi(c.lastPay):'—'}</td></tr>`).join('')}</tbody>
+   <tfoot><tr><td></td><td class="t-strong">${esc(tr('الإجمالي','Total'))}</td><td></td><td></td><td class="n">${n0(A.lim)}</td><td class="n"><b>${n0(sum(rows,'bal'))}</b></td>${A.hasQB?`<td class="n"><b>${qH(A.qB)}</b></td>`:''}${A.hasQS?`<td class="n"><b>${qH(A.qS)}</b></td>`:''}<td>${A.util==null?'':P1(A.util)}</td><td class="n">${n0(A.over)}</td><td class="n">${n0(A.o90)}</td><td class="n">${A.hasG?P1(A.cov):''}</td><td class="n">${A.dso==null?'':fn(Math.round(A.dso))}</td><td></td></tr></tfoot></table></div>
    ${rows.length>u.lim?`<div style="text-align:center;margin-top:8px"><button class="btn sm" data-dbt="more">${esc(tr(`عرض المزيد (${rows.length-u.lim} متبقٍ)`,`Show more (${rows.length-u.lim} left)`))}</button></div>`:''}</section>`}
 
 /* ---------- customer statement ---------- */
@@ -720,6 +796,7 @@ function acctDetail(a){const P=cur();if(!P)return;const c=prep(P).map.get(a);if(
   const inv=c.inv.slice().sort((x,y)=>(y.rem>0)-(x.rem>0)||(x.due||'').localeCompare(y.due||''));
   const body=`<div class="db-dlg db-page"><div class="db-mini">
     <div><b>${n0(c.bal)}</b><span>${esc(tr(`الرصيد · ${U()}`,`Balance · ${U()}`))}</span></div>
+    ${qHas(c.qB)?`<div><b>${esc(qTxt(c.qB))}</b><span>${esc(tr('الكمية غير المسددة','Unpaid quantity'))}</span></div>`:''}${qHas(c.qS)?`<div><b>${esc(qTxt(c.qS))}</b><span>${esc(P.src==='ledger'||c.qSrc==='sales'?tr(`كمية الفترة · مسحوبات ${n0(c.sales)}`,`Period quantity · withdrawals ${n0(c.sales)}`):tr(`كمية مبيعات الفترة · ${n0(c.sales)} ${U()}`,`Quantity sold in the period · ${n0(c.sales)} ${U()}`))}</span></div>`:''}
     <div class="${c.over>0?'warn':''}"><b>${c.aged?n0(c.over):'—'}</b><span>${esc(tr('المتأخر','Overdue'))}</span></div>
     <div class="${c.overLim?'crit':''}"><b>${c.util==null?'—':Math.round(c.util)+'%'}</b><span>${esc(tr(`من سقف ${c.lim?n0(c.lim):'—'}`,`of limit ${c.lim?n0(c.lim):'—'}`))}</span></div>
     <div class="${c.cov!=null&&c.cov<25?'warn':''}"><b>${c.cov==null?'—':Math.round(c.cov)+'%'}</b><span>${esc(tr(`تغطية الضمان (${n0(c.gv)})`,`Guarantee cover (${n0(c.gv)})`))}</span></div>
@@ -731,8 +808,8 @@ function acctDetail(a){const P=cur();if(!P)return;const c=prep(P).map.get(a);if(
     <div><span>${esc(tr('المستودع','Warehouse'))}</span><b>${esc(c.wh||'—')}</b></div><div><span>${esc(tr('مدة السداد','Terms'))}</span><b>${c.terms?esc(tr(`${c.terms} يومًا`,`${c.terms} days`)):'—'}</b></div>
     <div><span>${esc(tr('العقد','Contract'))}</span><b>${esc(c.ctr||'—')}${c.ctrd?' · '+fdi(c.ctrd):''}</b></div><div><span>${esc(tr('الإجراء المقترح','Suggested step'))}</span><b>${esc(c.step||'—')}</b></div></div>
    ${c.aged&&c.bal>0?`<h4>${esc(tr('أعمار الديون','Aging'))}</h4>${stack(BUCKETS.map(b=>({l:tr(b.ar,b.en),v:c.ag[b.k],k:'k-'+b.k})))}`:''}
-   ${inv.length?`<h4>${esc(tr(`الفواتير (${inv.length})`,`Invoices (${inv.length})`))}</h4>`+T([[tr('رقم الفاتورة','Invoice')],[tr('التاريخ','Date')],[tr('المنتج','Product')],[tr('القيمة','Value'),1],[tr('الاستحقاق','Due')],[tr('المسدد','Paid'),1],[tr('المتبقي','Remaining'),1],[tr('التأخر','Late'),1]],
-     inv.slice(0,200).map(i=>{const d=i.due&&i.rem>0?ddiff(P.to,i.due):0;return `<tr><td class="num">${esc(i.no)}</td><td>${fdi(i.d)}</td><td>${esc(i.p||'—')}${i.q?` <small class="muted num">${fn(i.q)} ${esc(i.u||'')}</small>`:''}</td><td class="n">${n0(i.v)}</td><td>${fdi(i.due)}</td><td class="n">${n0(i.paid)}</td><td class="n"><b>${n0(i.rem)}</b></td><td class="n ${d>90?'crit':d>0?'warn':''}">${d>0?fn(d):'—'}</td></tr>`})):''}
+   ${inv.length?`<h4>${esc(tr(`الفواتير (${inv.length})`,`Invoices (${inv.length})`))}</h4>`+T([[tr('رقم الفاتورة','Invoice')],[tr('التاريخ','Date')],[tr('المنتج','Product')],[tr('الكمية','Quantity'),1],[tr('القيمة','Value'),1],[tr('سعر الوحدة','Unit price'),1],[tr('الاستحقاق','Due')],[tr('المسدد','Paid'),1],[tr('المتبقي','Remaining'),1],[tr('الكمية غير المسددة','Unpaid quantity'),1],[tr('التأخر','Late'),1]],
+     inv.slice(0,200).map(i=>{const d=i.due&&i.rem>0?ddiff(P.to,i.due):0;return `<tr><td class="num">${esc(i.no)}</td><td>${fdi(i.d)}</td><td>${esc(i.p||'—')}</td><td class="n">${i.q?`${fn(i.q)} <small class="muted">${esc(i.u||tr('لتر','L'))}</small>`:'—'}</td><td class="n">${n0(i.v)}</td><td class="n">${i.q>0&&i.v>0?fn(Math.round(i.v/i.q*1000)/1000):'—'}</td><td>${fdi(i.due)}</td><td class="n">${n0(i.paid)}</td><td class="n"><b>${n0(i.rem)}</b></td><td class="n">${i.q>0&&i.v>0&&i.rem>0?`${fn(Math.round(i.q*Math.min(1,i.rem/i.v)*10)/10)} <small class="muted">${esc(i.u||tr('لتر','L'))}</small>`:'—'}</td><td class="n ${d>90?'crit':d>0?'warn':''}">${d>0?fn(d):'—'}</td></tr>`})):''}
    ${c.pays.length?`<h4>${esc(tr(`التحصيلات (${c.pays.length})`,`Collections (${c.pays.length})`))}</h4>`+T([[tr('التاريخ','Date')],[tr('المبلغ','Amount'),1],[tr('الطريقة','Method')],[tr('الإيصال','Receipt')],[tr('الفواتير المسددة','Invoices')]],
      c.pays.slice().sort((x,y)=>(y.d||'').localeCompare(x.d||'')).slice(0,100).map(p=>`<tr><td>${fdi(p.d)}</td><td class="n">${n0(p.v)}</td><td>${esc(tr(METHOD[p.m][0],METHOD[p.m][1]))}</td><td>${esc(p.ref||'—')}</td><td>${esc(p.inv||'—')}</td></tr>`)):''}
    ${c.bnc.length?`<h4>${esc(tr('الصكوك المرتجعة','Returned cheques'))}</h4>`+T([[tr('رقم الصك','Cheque')],[tr('التاريخ','Date')],[tr('القيمة','Value'),1],[tr('المصرف','Bank')],[tr('السبب','Reason')],[tr('حُصّل لاحقًا','Recovered')]],
@@ -748,7 +825,8 @@ function acctDetail(a){const P=cur();if(!P)return;const c=prep(P).map.get(a);if(
       ...c.prs.map(x=>`<tr><td>${esc(x.t==='wo'?tr('شطب دين معدوم','Write-off'):tr('مخصص ديون مشكوك فيها','Doubtful-debt provision'))}</td><td>${fdi(x.d)}</td><td>${esc(x.inv||'—')}</td><td class="n">${n0(x.v)}</td><td>${esc(x.note||'')}</td></tr>`)]):''}
    ${c.offs.length?`<h4>${esc(tr('مقاصّة الدعم','Subsidy offsets'))}</h4>`+T([[tr('التاريخ','Date')],[tr('الدعم المستحق','Subsidy'),1],[tr('المقاصّة','Offset'),1],[tr('الحالة','Status')],[tr('المرجع','Reference')]],
      c.offs.map(o=>`<tr><td>${fdi(o.d)}</td><td class="n">${o.sub?n0(o.sub):'—'}</td><td class="n">${n0(o.v)}</td><td>${esc(o.st==='done'?tr('منفذة','Executed'):tr('قيد الإجراء','Pending'))}</td><td>${esc(o.ref||'—')}</td></tr>`)):''}
-   ${P.src==='ledger'?`<p class="db-note">${esc(tr(`من كشف الأرصدة الشهري: رصيد افتتاحي ${n0(c.ob)} · مسحوبات ${n0(c.w)} · تحصيلات ${n0(c.c)}.`,`From the monthly statement: opening ${n0(c.ob)} · withdrawals ${n0(c.w)} · collections ${n0(c.c)}.`))}</p>`:''}</div>`;
+   ${P.src==='ledger'?`<p class="db-note">${esc(tr(`من كشف الأرصدة الشهري: رصيد افتتاحي ${n0(c.ob)} · مسحوبات ${n0(c.w)}${qHas(c.qS)?` (${qTxt(c.qS,true)})`:''} · تحصيلات ${n0(c.c)}.`,`From the monthly statement: opening ${n0(c.ob)} · withdrawals ${n0(c.w)}${qHas(c.qS)?` (${qTxt(c.qS,true)})`:''} · collections ${n0(c.c)}.`))}</p>`:''}
+   ${c.qSrc==='sales'?`<p class="db-note">${esc(tr('كمية الفترة من بيانات «تحليل المبيعات» للأشهر نفسها (مطابقة بالاسم أو رقم الحساب).','The period quantity comes from the «Sales analysis» data of the same months (matched by name or account).'))}</p>`:''}</div>`;
   modal(`${c.n} (${c.a})`,body,`<button type="button" class="btn" data-act="close-dlg">${esc(tr('إغلاق','Close'))}</button>`);
   const d=document.getElementById('dlg');if(d){d.classList.add('db-wide');d.addEventListener('close',()=>d.classList.remove('db-wide'),{once:true})}}
 
@@ -790,7 +868,7 @@ function templateHelp(){modal(tr('قالب بيانات الديون','Debts dat
 /* ---------- export ---------- */
 function exportXlsx(){const P=cur();if(!P)return;const u=UI();const A=analyze(P,u);const K=tr('المؤشر','Indicator'),V=tr('القيمة','Value'),F=tr('المعادلة','Formula');
   const kp=[[tr('القطاع','Sector'),secName(u.sec),''],[tr('الفترة','Period'),`${P.from} – ${P.to}`,''],[tr('إجمالي الذمم','Total receivables'),r2(A.total),tr('مجموع أرصدة الزبائن','sum of balances')],
-    [tr('المتأخر','Overdue'),r2(A.over),''],[tr('نسبة الديون المتأخرة %','Overdue ratio %'),A.overR==null?'':r2(A.overR),tr('المتأخر ÷ إجمالي الذمم','overdue ÷ total')],
+    [tr('المتأخر','Overdue'),r2(A.over),''],...(A.hasQB?[[tr('الكمية غير المسددة','Unpaid quantity'),qTxt(A.qB,true),tr('كمية الفاتورة × المتبقي ÷ قيمتها','invoice quantity × remaining ÷ value')],[tr('الكمية المتأخرة','Overdue quantity'),qTxt(A.qO,true),'']]:[]),...(A.hasQS?[[tr('كمية الفترة','Period quantity'),qTxt(A.qS,true),qSrcNote(A)]]:[]),[tr('نسبة الديون المتأخرة %','Overdue ratio %'),A.overR==null?'':r2(A.overR),tr('المتأخر ÷ إجمالي الذمم','overdue ÷ total')],
     [tr('المبيعات الآجلة في الفترة','Credit sales in the period'),r2(A.sales),''],[tr('متوسط فترة التحصيل DSO (يوم)','DSO (days)'),A.dso==null?'':Math.round(A.dso),tr(`(الذمم ÷ المبيعات الآجلة) × ${A.days}`,`(receivables ÷ credit sales) × ${A.days}`)],
     [tr('المحصَّل في الفترة','Collected'),r2(A.coll),tr('الدفعات − الصكوك المرتجعة','payments − returned cheques')],[tr('المستحق في الفترة','Due in the period'),r2(A.due),tr('المحصّل + المتأخر في آخر الفترة','collected + overdue at period end')],
     [tr('نسبة التحصيل %','Collection ratio %'),A.collR==null?'':r2(A.collR),tr('المحصَّل ÷ المستحق','collected ÷ due')],[tr('استخدام سقف الائتمان %','Credit-limit use %'),A.util==null?'':r2(A.util),tr('الرصيد ÷ السقف','balance ÷ limit')],
@@ -799,9 +877,9 @@ function exportXlsx(){const P=cur();if(!P)return;const u=UI();const A=analyze(P,
     .map(([k,v,f])=>({[K]:k,[V]:v,[F]:f}));
   const ag=BUCKETS.map(b=>({[tr('الفئة','Bucket')]:tr(b.ar,b.en),[tr('المعنى','Meaning')]:tr(b.m[0],b.m[1]),[tr('المبلغ','Amount')]:r2(A.ag[b.k])}));
   const cust=A.list.map(c=>Object.assign({'كود الزبون':c.a,'اسم الزبون':c.n,'الفئة':catName(c.cat),'القطاع':c.gov?'حكومي':'خاص','المنطقة':c.rg,'المستودع':c.wh,'حالة الحساب':tr(STATUS[c.st][0],STATUS[c.st][1]),
-    'سقف الائتمان':c.lim,'مدة السداد':c.terms,'الرصيد':r2(c.bal),'استخدام السقف %':c.util==null?'':r2(c.util),'المتأخر':r2(c.over)},Object.fromEntries(BUCKETS.map(b=>[b.ar,r2(c.ag[b.k])])),
+    'سقف الائتمان':c.lim,'مدة السداد':c.terms,'الرصيد':r2(c.bal)},A.hasQB?{'الكمية غير المسددة (م³)':r3(c.qB.m),'الكمية المتأخرة (م³)':r3(c.qO.m)}:{},A.hasQS?{'كمية الفترة (م³)':r3(c.qS.m)}:{},A.hasQ?{'كميات بوحدات أخرى':Object.entries(cQ(c).o).map(([k,v])=>`${r3(v)} ${k}`).join(' · ')}:{},{'استخدام السقف %':c.util==null?'':r2(c.util),'المتأخر':r2(c.over)},Object.fromEntries(BUCKETS.map(b=>[b.ar,r2(c.ag[b.k])])),
     {'الضمانات السارية':r2(c.gv),'تغطية الضمان %':c.cov==null?'':r2(c.cov),'المبيعات الآجلة':r2(c.sales),'المحصَّل':r2(c.coll),'DSO':c.dso==null?'':Math.round(c.dso),'آخر دفعة':c.lastPay,'الإجراء المقترح':c.step}));
-  const top=A.top.map((c,i)=>({'#':i+1,'كود الزبون':c.a,'اسم الزبون':c.n,'الرصيد':r2(c.bal),'المتأخر':r2(c.over),'الحصة %':A.total?r2(c.bal*100/A.total):0}));
+  const top=A.top.map((c,i)=>({'#':i+1,'كود الزبون':c.a,'اسم الزبون':c.n,'الرصيد':r2(c.bal),...(A.hasQ?{'الكمية':qTxt(cQ(c),true)}:{}),'المتأخر':r2(c.over),'الحصة %':A.total?r2(c.bal*100/A.total):0}));
   const ol=A.overLim.map(c=>({'كود الزبون':c.a,'اسم الزبون':c.n,'السقف':c.lim,'الرصيد':r2(c.bal),'التجاوز':r2(c.bal-c.lim),'الاستخدام %':r2(c.util)}));
   const gv=A.list.filter(c=>c.gov).map(c=>({'كود الزبون':c.a,'الجهة':c.n,'النوع':tr(PUB[c.pubT][0],PUB[c.pubT][1]),'الرصيد':r2(c.bal),'المتأخر':r2(c.over),'مقاصّة منفذة':r2(sum(c.offs.filter(o=>o.st==='done'),'v')),'مقاصّة قيد الإجراء':r2(sum(c.offs.filter(o=>o.st==='pend'),'v'))}));
   const sheets=[[tr('المؤشرات','KPIs'),kp],[tr('أعمار الديون','Aging'),ag],[tr('الزبائن','Customers'),cust],[tr('أكبر 10 مدينين','Top 10'),top]];
@@ -852,10 +930,10 @@ recPanel=function(unit){const h=__rp(unit);if(unit!==UNIT)return h;let body;
   if(!ST.loaded){load().then(()=>{if(S.view==='org')render()});body=`<span class="muted">${esc(tr('جارٍ التحميل…','Loading…'))}</span>`}
   else{const L1=ST.snaps.slice().sort((a,b)=>a.to.localeCompare(b.to));const P=L1[L1.length-1];
     if(!P)body=`<span class="muted">${esc(ST.err==='denied'?tr('البيانات متاحة للإدارة والإدارة العامة.','Data is available to the department and the General Administration.'):tr('لم تُستورد بيانات الديون بعد.','No debts data imported yet.'))}</span>`;
-    else{const SC=sectors(P,{sec:'priv',q:''});body=`<b class="num">${big(SC.p.total+SC.g.total)}</b> ${esc(U())} · ${esc(tr('الخاص','private'))} ${big(SC.p.total)}${SC.p.overR!=null?` (${esc(tr('متأخر','overdue'))} ${P1(SC.p.overR)})`:''} · ${esc(tr('الحكومي','government'))} ${big(SC.g.total)} <small class="muted">(${esc(mLabel(P.to))})</small>`}}
+    else{const SC=sectors(P,{sec:'priv',q:''});const qb=qMerge(qMerge(QZ(),SC.p.qB),SC.g.qB);body=`<b class="num">${big(SC.p.total+SC.g.total)}</b> ${esc(U())}${qHas(qb)?` · <b>${qH(qb)}</b> ${esc(tr('غير مسددة','unpaid'))}`:''} · ${esc(tr('الخاص','private'))} ${big(SC.p.total)}${SC.p.overR!=null?` (${esc(tr('متأخر','overdue'))} ${P1(SC.p.overR)})`:''} · ${esc(tr('الحكومي','government'))} ${big(SC.g.total)} <small class="muted">(${esc(mLabel(P.to))})</small>`}}
   return `<section class="panel"><h3 class="section-title">${esc(tr('لوحة الديون','Debts dashboard'))} <small>${esc(tr('الذمم وأعمارها والتحصيلات وسقوف الائتمان','receivables, aging, collections and credit limits'))}</small></h3><div style="font-size:13px">${body}</div>
    <div class="cx-links"><button type="button" class="btn sm primary" data-org-go="${ID}">${esc(tr('فتح لوحة الديون','Open the debts dashboard'))}</button></div></section>`+h};
 const __vod=viewOrgDuties;
 viewOrgDuties=function(el){__vod(el);const sec=el.querySelector('#od-'+UNIT+' .od-acts');if(sec&&!sec.querySelector(`[data-org-go="${ID}"]`))sec.insertAdjacentHTML('afterbegin',`<button type="button" class="btn sm" data-org-go="${ID}">${esc(tr('لوحة الديون','Debts dashboard'))}</button>`)};
-window.__debts={ST,parseFile,parseTemplate,analyze,prep,snaps,templateSheets,TPL,BUCKETS};
+window.__debts={ST,parseFile,parseTemplate,analyze,prep,snaps,cur,templateSheets,TPL,BUCKETS};
 })();
