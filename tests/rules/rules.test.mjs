@@ -818,7 +818,7 @@ await T('editor writes access-review denied',W.doc('config/access-review').set({
  await T('mail: unit lists its own letters',W.collection('mail').where('vis','array-contains','w').get(),1);
  await T('mail: unit cannot list letters of another unit',W.collection('mail').where('vis','array-contains','e').get(),0);
  await T('mail: nobody lists the whole register except the administrator',W.collection('mail').get(),0);
- await T('mail: administrator lists the register',A.collection('mail').get(),1);
+ await T('mail: administrator lists the ordinary register',A.collection('mail').where('conf','==','normal').get(),1);
  // handling
  const up=(by,o)=>Object.assign({updatedAt:'t2',updatedBy:by},o);
  await T('mail: referred unit changes the status',W.doc('mail/m1').update(up('w@b.ly',{status:'replied',repliedAt:'2026-12-25',log:[{a:1},{a:2}]})),1);
@@ -852,7 +852,7 @@ await T('editor writes access-review denied',W.doc('config/access-review').set({
  await T('mail: the clerk cannot make it ordinary',SEC.doc('mail/s1').update(up('sec@b.ly',{conf:'normal',units:['w'],vis:['w','gm'],people:[]})),0);
  // clerks are named by the administrator only
  await T('mail: editor cannot name himself clerk',W.doc('config/mail').set({clerks:['w@b.ly'],secret:[]}),0);
- await T('mail: administrator names the clerks',A.doc('config/mail').set({clerks:['clerk@b.ly'],secret:['sec@b.ly']}),1);
+ await T('mail: administrator names the clerks',A.doc('config/mail').set({clerks:['clerk@b.ly'],secret:['sec@b.ly'],all:['gmh@b.ly','mem@b.ly'],deleg:['dg@b.ly','dm@b.ly']}),1);
  // scanned files follow their entry
  await T('mail file: clerk uploads the scan of a new entry',CL.doc('files/MF1').set({name:'l.pdf',n:1,byEmail:'clerk@b.ly',scope:{k:'mail',id:'m1'}}),1);
  await T('mail file: its chunk',CL.doc('files/MF1_0').set({d:'x'}),1);
@@ -864,6 +864,37 @@ await T('editor writes access-review denied',W.doc('config/access-review').set({
  await T('mail file: scan of a confidential letter',SEC.doc('files/MF2').set({name:'s.pdf',n:1,byEmail:'sec@b.ly',scope:{k:'mail',id:'s1'}}),1);
  await T('mail file: confidential scan hidden from the general department',G.doc('files/MF2').get(),0);
  await T('mail file: confidential scan read by the named person',BOSS.doc('files/MF2').get(),1);
+ // who sees confidential mail: those named, and the list of the general manager and the board member; not an administrator as such
+ await env.withSecurityRulesDisabled(async c=>{const db=c.firestore();
+  for(const[k,v]of Object.entries({'gmh@b.ly':{role:'editor',unit:'gm'},'mem@b.ly':{role:'editor',unit:'board'},'dg@b.ly':{role:'editor',unit:'gm'},'dm@b.ly':{role:'editor',unit:'board'}}))await db.doc('roles/'+k).set(v);
+  await db.doc('config/mail').set({clerks:['clerk@b.ly'],secret:['sec@b.ly'],all:['gmh@b.ly','mem@b.ly'],deleg:['dg@b.ly','dm@b.ly']});});
+ {const GMH=as('gmh@b.ly'),MEM=as('mem@b.ly'),DG=as('dg@b.ly'),DM=as('dm@b.ly');
+  const PM=(by,o)=>M(by,Object.assign({seq:4,no:no('in',Y,4),conf:'private',units:[],vis:[],people:['gmh@b.ly','mem@b.ly'],status:'todo',due:''},o||{}));
+  await T('secret: the administrator does not read confidential mail',A.doc('mail/s1').get(),0);
+  await T('secret: the administrator lists ordinary mail only',A.collection('mail').where('conf','==','normal').get(),1);
+  await T('secret: the administrator cannot list the whole register',A.collection('mail').get(),0);
+  await T('secret: the general manager reads every confidential letter',GMH.doc('mail/s1').get(),1);
+  await T('secret: the board member lists confidential mail',MEM.collection('mail').where('conf','==','secret').get(),1);
+  await T('secret: the confidential clerk cannot list all confidential mail',SEC.collection('mail').where('conf','==','secret').get(),0);
+  await T('secret: the administrator cannot read the confidential scan',A.doc('files/MF2').get(),0);
+  await T('secret: the general manager reads the confidential scan',GMH.doc('files/MF2').get(),1);
+  await T('secret: the administrator cannot cancel a confidential entry',A.doc('mail/s1').update(up('admin@b.ly',{status:'cancelled',cancelNote:'سبب كافٍ'})),0);
+  await T('private: the confidential clerk cannot register a private letter',reg(SEC,'p0',PM('sec@b.ly'),true),0);
+  await T('private: the ordinary clerk cannot register a private letter',reg(CL,'p0',PM('clerk@b.ly'),true),0);
+  await T('private: the entrusted person of the general manager registers it',reg(DG,'p1',PM('dg@b.ly'),true),1);
+  await T('private: the board member reads it',MEM.doc('mail/p1').get(),1);
+  await T('private: the general manager reads it',GMH.doc('mail/p1').get(),1);
+  await T('private: the one who registered it reads it',DG.doc('mail/p1').get(),1);
+  await T('private: the other entrusted person does not read it unless named',DM.doc('mail/p1').get(),0);
+  await T('private: the administrator does not read it',A.doc('mail/p1').get(),0);
+  await T('private: the confidential clerk does not read it',SEC.doc('mail/p1').get(),0);
+  await T('private: an entrusted person does not read other confidential mail',DG.doc('mail/s1').get(),0);
+  await T('private: the board member registers a private letter naming only the two',reg(MEM,'p2',PM('mem@b.ly',{seq:5,no:no('in',Y,5)}),true),1);
+  await T('private: the general manager does not see a private letter that does not name him',reg(MEM,'p3',PM('mem@b.ly',{seq:6,no:no('in',Y,6),people:['mem@b.ly','dm@b.ly']}),true).then(()=>GMH.doc('mail/p3').get()),0);
+  await T('private: the named entrusted person reads it',DM.doc('mail/p3').get(),1);
+  await T('private: the board member acts on it',MEM.doc('mail/p1').update(up('mem@b.ly',{status:'info',log:[{a:1},{a:2}]})),1);
+  await T('private: it cannot be made confidential or ordinary',DG.doc('mail/p1').update(up('dg@b.ly',{conf:'secret'})),0);
+  await T('private: an entrusted person cannot register an ordinary incoming letter',reg(DG,'p9',M('dg@b.ly',{seq:7,no:no('in',Y,7)}),true),0);}
  // text read from the scan
  await T('mail text: clerk stores the text',CL.doc('mail_text/m1').set({t:'نص المراسلة',by:'clerk@b.ly',ts:TS}),1);
  await T('mail text: referred unit reads it',W.doc('mail_text/m1').get(),1);
