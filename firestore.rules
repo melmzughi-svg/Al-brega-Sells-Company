@@ -43,8 +43,12 @@ service cloud.firestore {
     function unitR() { return rd().get('unit', ''); }
     function canWriteR() { return rd().role == 'editor' || admR(); }
     function clerkR(list) { return exists(mailCfg()) && me() in get(mailCfg()).data.get(list, []); }
-    function mailSeesR(m) { return admR() || m.get('by', '') == me() || me() in m.get('people', [])
-      || (unitR() != '' && unitR() in m.get('vis', [])) || (m.get('conf', '') == 'normal' && clerkR('clerks')); }
+    // العادي: مدير النظام وموظف البريد والإدارات المحال إليها وما فوقها. السري: المسمَّون ومن في قائمة «المطّلعون على كل السري»
+    // (المدير العام والعضو). الخاص: المسمَّون فقط. حساب مدير النظام لا يرى السري ولا الخاص بحكم صلاحيته.
+    function mailSeesR(m) { return m.get('by', '') == me() || me() in m.get('people', [])
+      || (unitR() != '' && unitR() in m.get('vis', []))
+      || (m.get('conf', '') == 'normal' && (admR() || clerkR('clerks')))
+      || (m.get('conf', '') == 'secret' && clerkR('all')); }
     function mailSees(m) { return hasRole() && mailSeesR(m); }
     function mailDoc(mid) { return /databases/$(database)/documents/mail/$(mid); }
 
@@ -235,7 +239,7 @@ service cloud.firestore {
         || (stampKeeper() && get(esignDoc(eid)).data.get('status', '') == 'signed'); }
       function esignLocked(m) { return 'scope' in m && ((m.scope.k == 'esign' && exists(esignDoc(m.scope.id))
         && get(esignDoc(m.scope.id)).data.get('status', '') != 'draft') || (m.scope.k == 'mail' && exists(mailDoc(m.scope.id)))); }
-      function mailOk(mid) { return admR() || (exists(mailDoc(mid)) && mailSeesR(get(mailDoc(mid)).data)); }
+      function mailOk(mid) { return exists(mailDoc(mid)) && mailSeesR(get(mailDoc(mid)).data); }
       function canSee(m) { return hasRole() && (m.get('byEmail', '') == me()
         || !('scope' in m)
         || m.scope.k == 'all'
@@ -548,7 +552,7 @@ service cloud.firestore {
         && x.get('byName', '').size() <= 200 && x.get('ts', '').size() <= 40 && x.get('regDate', '').size() <= 10
         && x.get('updatedAt', '').size() <= 40 && x.get('cancelNote', '').size() <= 300
         && x.get('oversight', false) is bool && keep is int && keep >= 1 && keep <= 100 && x.get('ocr', 0) is int
-        && x.conf in ['normal', 'secret'] && x.status in ['todo', 'open', 'replied', 'info', 'cancelled']
+        && x.conf in ['normal', 'secret', 'private'] && x.status in ['todo', 'open', 'replied', 'info', 'cancelled']
         && x.units is list && x.units.size() <= 12 && x.vis is list && x.vis.size() <= 60 && x.people is list && x.people.size() <= 20
         && (x.conf == 'normal' ? (x.people.size() == 0 && x.units.size() >= 1) : (x.vis.size() == 0 && x.units.size() == 0 && x.people.size() >= 1))
         && x.attachments is list && x.attachments.size() <= 10 && (x.attachments.size() >= 1 || 'from' in x)
@@ -557,9 +561,9 @@ service cloud.firestore {
       function mayCreate() {
         let x = request.resource.data;
         let u = unitR();
-        return admR() || (x.conf == 'normal'
-          ? (clerkR('clerks') || (x.dir == 'out' && u != '' && x.units.size() == 1 && x.units[0] == u && u in x.vis))
-          : clerkR('secret'));
+        return x.conf == 'normal'
+          ? (admR() || clerkR('clerks') || (x.dir == 'out' && u != '' && x.units.size() == 1 && x.units[0] == u && u in x.vis))
+          : (clerkR('all') || (x.conf == 'secret' ? clerkR('secret') : clerkR('deleg')));
       }
       function created() {
         let x = request.resource.data;
@@ -573,9 +577,9 @@ service cloud.firestore {
         let y = resource.data;
         return x.dir == y.dir && x.year == y.year && x.seq == y.seq && x.no == y.no && x.by == y.by
           && x.at == y.at && x.regDate == y.regDate && x.get('from', '') == y.get('from', '')
-          && (x.conf == y.conf || admR()) && (x.get('hold', null) == y.get('hold', null) || admR());
+          && x.conf == y.conf && (x.get('hold', null) == y.get('hold', null) || admR());
       }
-      function registrar() { return admR() || (o().status != 'cancelled' && (o().by == me() || (o().conf == 'normal' && clerkR('clerks')))); }
+      function registrar() { return (o().conf == 'normal' && admR()) || (o().status != 'cancelled' && (o().by == me() || (o().conf == 'normal' && clerkR('clerks')))); }
       function handler() { return o().status != 'cancelled' && ((unitR() != '' && unitR() in o().units) || me() in o().people); }
       allow read: if mailSees(resource.data);
       allow create: if hasRole() && canWriteR() && validM() && mayCreate() && created();
@@ -610,7 +614,7 @@ service cloud.firestore {
       function mayWrite() {
         let m = get(mailDoc(id)).data;
         let x = request.resource.data;
-        return (admR() || m.by == me() || (m.conf == 'normal' && clerkR('clerks')))
+        return (m.by == me() || (m.conf == 'normal' && (admR() || clerkR('clerks'))))
           && x.keys().hasOnly(['t', 'by', 'ts']) && x.t is string && x.t.size() <= 60000 && x.by == me() && x.ts is string && x.ts.size() <= 40;
       }
       allow get: if exists(mailDoc(id)) && mailSees(get(mailDoc(id)).data);

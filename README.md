@@ -82,7 +82,7 @@
 ```bash
 node scripts/check-syntax.mjs                       # كل الملفات تُفسَّر
 cd tests && npm install
-npm run rules                                        # قواعد Firestore في المحاكي → PASS 746 FAIL 0
+npm run rules                                        # قواعد Firestore في المحاكي → PASS 771 FAIL 0
 npm run serve &  NODE_PATH=$PWD/node_modules npm run browser   # اختبارات المتصفح (XSS، المصادقة، التطبيق والإشعارات، لوحة الأوامر، الحوكمة)
 ```
 
