@@ -55,7 +55,8 @@ const P1=v=>v==null||!isFinite(v)?'—':(Math.round(v*10)/10)+'%';
      qS  sold on credit / withdrawn in the period      qB  still unpaid (invoice quantity × remaining ÷ value)
      qO  the unpaid quantity of the invoices past their due date */
 const QZ=()=>({m:0,o:{}});
-const M3K='م³';const M3=()=>tr(M3K,'m³');
+const M3K='م³';/* amounts are kept in م³; on screen they follow the unit the reader chose, م³ or لتر (units.js) */
+const M3=()=>window.FuelUnits&&FuelUnits.dispLabel?FuelUnits.dispLabel():tr(M3K,'m³');const DF=()=>window.FuelUnits&&FuelUnits.dispFactor?FuelUnits.dispFactor():1;const LIT=()=>DF()!==1;
 function qAdd(Q,q,u,p,f){q=+q||0;if(!(q>0))return Q;f=f==null?1:f;const unit=String(u||'').trim()||'لتر';let c=null;
   try{c=window.FuelUnits&&FuelUnits.toM3?FuelUnits.toM3(q,unit,'',p||''):null}catch(e){}
   if(!c&&!(window.FuelUnits&&FuelUnits.toM3)){const k=hn(unit).toLowerCase();if(/لتر|ليتر|lit|ltr/.test(k))c={q:q/1000};else if(/م3|م³|مكعب|m3|m³/.test(k))c={q}}
@@ -65,7 +66,7 @@ const qSum=(arr,k)=>arr.reduce((Q,x)=>qMerge(Q,x[k]),QZ());
 const qHas=Q=>!!Q&&(Q.m>0.0005||Object.keys(Q.o).some(k=>Q.o[k]>0.0005));
 const qn=v=>{const a=Math.abs(v);if(a>=1e6)return String(+(v/1e6).toFixed(a>=1e8?0:a>=1e7?1:2))+tr(' مليون',' M');if(a>=1e5)return fn(Math.round(v/1e3))+tr(' ألف',' K');if(a>=100)return fn(Math.round(v));return fn(Math.round(v*10)/10)};
 /* «12.4 ألف م³ · 300 أسطوانة»; full=true writes the whole number */
-function qTxt(Q,full){if(!qHas(Q))return '—';const f=full?(v=>fn(Math.round(v*10)/10)):qn;const out=[];if(Q.m>0.0005)out.push(f(Q.m)+' '+M3());
+function qTxt(Q,full){if(!qHas(Q))return '—';const f=full?(v=>fn(Math.round(v*10)/10)):qn;const out=[];if(Q.m>0.0005)out.push(f(Q.m*DF())+' '+M3());
   Object.keys(Q.o).filter(k=>Q.o[k]>0.0005).forEach(k=>out.push(f(Q.o[k])+' '+k));return out.join(' · ')}
 /* the same text for a table cell: kept in the page direction inside a numeric (left-to-right) cell */
 const qH=(Q,full)=>qHas(Q)?`<span dir="${EN()?'ltr':'rtl'}" style="unicode-bidi:isolate;white-space:nowrap">${esc(qTxt(Q,full))}</span>`:'—';
@@ -621,7 +622,7 @@ function heroHtml(sub,v,vl,extra){return `<div class="sm-hero"><div><span class=
 function toolbar(){const has=snaps().length;return `<div class="toolbar sm-acts">
   ${ST.canImport||!ST.snaps.length||ST.err?`<button class="btn primary" data-dbt="import">${I.up}${esc(tr('استيراد ملف Excel','Import Excel file'))}</button>`:''}
   <button class="btn" data-dbt="template">${I.down}${esc(tr('تنزيل القالب','Download template'))}</button>
-  ${has?`<button class="btn" data-dbt="export">${I.down}${esc(tr('تصدير التحليل Excel','Export analysis (Excel)'))}</button><button class="btn" data-dbt="print">${esc(tr('طباعة / PDF','Print / PDF'))}</button>`:''}
+  ${has?`<button class="btn" data-dbt="export">${I.down}${esc(tr('تصدير التحليل Excel','Export analysis (Excel)'))}</button><button class="btn" data-dbt="print">${esc(tr('طباعة / PDF','Print / PDF'))}</button>${window.FuelUnits&&FuelUnits.unitToggle?FuelUnits.unitToggle():''}`:''}
   ${ST.batches.length?`<button class="btn ghost" data-dbt="files">${esc(tr('الملفات المستوردة','Imported files'))} <span class="num">${ST.batches.length}</span></button>`:''}
   ${ST.local?`<button class="btn ghost" data-dbt="drop-local">${esc(tr('إغلاق العرض المؤقت','Close temporary view'))}</button>`:''}
   <input type="file" id="db-file" accept="${esc(ACCEPT())}" hidden></div>`}
@@ -661,14 +662,15 @@ function uniqK(arr){return [...new Set(arr.filter(Boolean))].sort((a,b)=>catName
 
 /* the quantity a row shows beside its balance: what is still unpaid when the invoices tell it, else the period's quantity */
 const cQ=c=>qHas(c.qB)?c.qB:c.qS;
-const qSrcNote=A=>A.qSrc==='inv'?tr('الكميات من ورقة «الفواتير»: كمية كل فاتورة، والكمية غير المسددة = كمية الفاتورة × المتبقي ÷ قيمتها. المحروقات بالمتر المكعب.','Quantities come from the «Invoices» sheet: each invoice quantity; unpaid quantity = invoice quantity × remaining ÷ value. Fuels in cubic metres.')
+const VUN=()=>LIT()?'لتر':M3K;
+const qSrcNote=A=>A.qSrc==='inv'?tr('الكميات من ورقة «الفواتير»: كمية كل فاتورة، والكمية غير المسددة = كمية الفاتورة × المتبقي ÷ قيمتها. المحروقات '+(LIT()?'باللتر القياسي.':'بالمتر المكعب.'),'Quantities come from the «Invoices» sheet: each invoice quantity; unpaid quantity = invoice quantity × remaining ÷ value. Fuels in '+(LIT()?'standard litres.':'cubic metres.'))
   :A.qSrc==='ledger'?tr('الكميات من عمود «الكمية» في كشف الأرصدة الشهري (كمية مسحوبات الشهر).','Quantities come from the «Quantity» column of the monthly statement (the withdrawals of the month).')
   :A.qSrc==='sales'?tr(`ملف الديون بلا كميات؛ كمية الفترة مأخوذة من بيانات «تحليل المبيعات» للأشهر نفسها، للزبائن المطابقين بالاسم أو رقم الحساب (${fn(A.qN)} من ${fn(A.n)}).`,`The debts file carries no quantities; the period quantity comes from the «Sales analysis» data of the same months, for customers matched by name or account (${fn(A.qN)} of ${fn(A.n)}).`):'';
 function qtyPanel(A,P){const led=P.src==='ledger';const sT=led?tr('مسحوبات الفترة','Withdrawals in the period'):tr('المبيعات الآجلة في الفترة','Credit sales in the period');
   if(!A.hasQ)return `<section class="panel an-wide"><h3 class="section-title">${esc(tr('الكمية والقيمة','Quantity and value'))} <small>${esc(tr('كل مبلغ ومعه كميته','every amount with its quantity'))}</small></h3>
    <div class="banner" style="margin:0">${esc(led?tr('كشف الأرصدة الشهري المستورد يحمل المبالغ فقط. لتظهر الكمية بجانب كل مبلغ: أضف في الكشف عمود «الكمية» (كمية مسحوبات الشهر باللتر) بجانب «المسحوبات»، أو استورد «قالب بيانات الديون» وفيه ورقة «الفواتير» بعمودي «الكمية» و«الوحدة»، أو استورد تقرير Sales_Report للأشهر نفسها في «تحليل المبيعات».','The imported monthly statement carries amounts only. To show the quantity beside each amount: add a «Quantity» column (the month\'s withdrawals in litres) next to «Withdrawals», or import the debts data template with the «Invoices» sheet (Quantity and Unit columns), or import the Sales_Report of the same months in «Sales analysis».')
      :tr('الملف المستورد بلا كميات. املأ عمودي «الكمية» و«الوحدة» في ورقة «الفواتير» لتظهر الكمية بجانب كل مبلغ.','The imported file has no quantities. Fill the «Quantity» and «Unit» columns of the «Invoices» sheet to show the quantity beside each amount.'))}</div></section>`;
-  const price=(v,Q)=>Q.m>0.0005&&v>0?`<span class="f">${esc(tr(`متوسط ${n0(v/Q.m)} ${U()} للمتر المكعب`,`average ${n0(v/Q.m)} ${U()} per cubic metre`))}</span>`:'';
+  const price=(v,Q)=>Q.m>0.0005&&v>0?`<span class="f">${esc(LIT()?tr(`متوسط ${fn(Math.round(v/Q.m)/1000)} ${U()} للتر`,`average ${fn(Math.round(v/Q.m)/1000)} ${U()} per litre`):tr(`متوسط ${n0(v/Q.m)} ${U()} للمتر المكعب`,`average ${n0(v/Q.m)} ${U()} per cubic metre`))}</span>`:'';
   const card=(l,v,Q,cls,f)=>`<div class="${cls||''}"><span class="l">${esc(l)}</span><span class="a">${big(v)}<small>${esc(U())}</small></span><span class="q">${esc(qTxt(Q))}</span>${f||''}</div>`;
   return `<section class="panel an-wide"><h3 class="section-title">${esc(tr('الكمية والقيمة','Quantity and value'))} <small>${esc(tr('كل مبلغ ومعه كميته','every amount with its quantity'))}</small></h3>
    <div class="db-qv">${A.hasQB?card(tr('الذمم غير المسددة','Unpaid receivables'),A.total,A.qB,'',price(A.total,A.qB)):''}${A.hasQB&&A.aged?card(tr('المتأخر عن موعده','Overdue'),A.over,A.qO,'warn',price(A.over,A.qO)):''}${A.hasQS?card(sT,A.sales,A.qS,'ok',A.qSrc==='sales'?'':price(A.sales,A.qS)):''}</div>
@@ -877,7 +879,7 @@ function exportXlsx(){const P=cur();if(!P)return;const u=UI();const A=analyze(P,
     .map(([k,v,f])=>({[K]:k,[V]:v,[F]:f}));
   const ag=BUCKETS.map(b=>({[tr('الفئة','Bucket')]:tr(b.ar,b.en),[tr('المعنى','Meaning')]:tr(b.m[0],b.m[1]),[tr('المبلغ','Amount')]:r2(A.ag[b.k])}));
   const cust=A.list.map(c=>Object.assign({'كود الزبون':c.a,'اسم الزبون':c.n,'الفئة':catName(c.cat),'القطاع':c.gov?'حكومي':'خاص','المنطقة':c.rg,'المستودع':c.wh,'حالة الحساب':tr(STATUS[c.st][0],STATUS[c.st][1]),
-    'سقف الائتمان':c.lim,'مدة السداد':c.terms,'الرصيد':r2(c.bal)},A.hasQB?{'الكمية غير المسددة (م³)':r3(c.qB.m),'الكمية المتأخرة (م³)':r3(c.qO.m)}:{},A.hasQS?{'كمية الفترة (م³)':r3(c.qS.m)}:{},A.hasQ?{'كميات بوحدات أخرى':Object.entries(cQ(c).o).map(([k,v])=>`${r3(v)} ${k}`).join(' · ')}:{},{'استخدام السقف %':c.util==null?'':r2(c.util),'المتأخر':r2(c.over)},Object.fromEntries(BUCKETS.map(b=>[b.ar,r2(c.ag[b.k])])),
+    'سقف الائتمان':c.lim,'مدة السداد':c.terms,'الرصيد':r2(c.bal)},A.hasQB?{['الكمية غير المسددة ('+VUN()+')']:r3(c.qB.m*DF()),['الكمية المتأخرة ('+VUN()+')']:r3(c.qO.m*DF())}:{},A.hasQS?{['كمية الفترة ('+VUN()+')']:r3(c.qS.m*DF())}:{},A.hasQ?{'كميات بوحدات أخرى':Object.entries(cQ(c).o).map(([k,v])=>`${r3(v)} ${k}`).join(' · ')}:{},{'استخدام السقف %':c.util==null?'':r2(c.util),'المتأخر':r2(c.over)},Object.fromEntries(BUCKETS.map(b=>[b.ar,r2(c.ag[b.k])])),
     {'الضمانات السارية':r2(c.gv),'تغطية الضمان %':c.cov==null?'':r2(c.cov),'المبيعات الآجلة':r2(c.sales),'المحصَّل':r2(c.coll),'DSO':c.dso==null?'':Math.round(c.dso),'آخر دفعة':c.lastPay,'الإجراء المقترح':c.step}));
   const top=A.top.map((c,i)=>({'#':i+1,'كود الزبون':c.a,'اسم الزبون':c.n,'الرصيد':r2(c.bal),...(A.hasQ?{'الكمية':qTxt(cQ(c),true)}:{}),'المتأخر':r2(c.over),'الحصة %':A.total?r2(c.bal*100/A.total):0}));
   const ol=A.overLim.map(c=>({'كود الزبون':c.a,'اسم الزبون':c.n,'السقف':c.lim,'الرصيد':r2(c.bal),'التجاوز':r2(c.bal-c.lim),'الاستخدام %':r2(c.util)}));

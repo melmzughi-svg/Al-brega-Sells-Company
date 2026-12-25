@@ -109,6 +109,12 @@ const out = {}; process.on("SIGTERM",()=>{console.log("PARTIAL",JSON.stringify(o
     out.qtyTable = await page.evaluate(() => { const s = [...document.querySelectorAll('#view .an-grid > section')].pop(); const h = [...s.querySelectorAll('thead th')].map(x => x.textContent); const r = s.querySelector('tbody tr[data-db-acct="C1"]').textContent;
       return h.includes('الكمية غير المسددة') && h.includes('كمية الفترة') && /697 م³/.test(r) && /400 م³/.test(r) && /697 م³/.test(s.querySelector('tfoot').textContent); });
     out.qtyHero = /الكمية غير المسددة/.test(await txt(page, '#view .db-sub'));
+    // the reader switches the display to litres and back: every quantity × 1000, the stored figures untouched
+    await page.click('#view [data-fu-du="l"]'); await page.waitForTimeout(300);
+    out.qtyLitres = await page.evaluate(() => { const s = [...document.querySelectorAll('#view .an-grid > section')].find(x => /الكمية والقيمة/.test(x.textContent)); const c = [...s.querySelectorAll('.db-qv > div')].map(d => d.textContent); const A = window.__debts.analyze(window.__debts.cur(), { sec: 'priv' });
+      return /697 ألف لتر/.test(c[0]) && /للتر/.test(c[0]) && !/م³/.test(s.textContent) && Math.round(A.qB.m) === 697 && localStorage.getItem('brega.qunit') === 'l' && document.querySelector('#view [data-fu-du="l"]').getAttribute('aria-pressed') === 'true'; });
+    await page.click('#view [data-fu-du="m3"]'); await page.waitForTimeout(300);
+    out.qtyBackToM3 = await page.evaluate(() => /697 م³/.test(document.querySelector('#view .db-top .r[data-db-acct="C1"] .vv').textContent) && localStorage.getItem('brega.qunit') === 'm3');
     out.wideCleared = await page.evaluate(() => !document.getElementById('dlg').classList.contains('db-wide'));
     // filters and sorting
     await page.selectOption('#db-st', 'stopped'); await page.waitForTimeout(400);

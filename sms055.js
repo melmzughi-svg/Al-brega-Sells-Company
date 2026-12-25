@@ -154,15 +154,17 @@ async function delBatch(b,quiet){const FS=window.__fs();const n=b.parts||0;const
 function UI(){return S.ui.sm||(S.ui.sm={pre:'all',from:'',to:'',prod:'',type:'',q:'',sort:'net',dir:'desc',lim:25})}
 function raw(){return SM.local?SM.local.rows:SM.rows}
 /* quantities shown in cubic metres (units.js); the value columns (LYD) are untouched */
-function data(){const r=raw();if(window.FuelUnits){FuelUnits.seen(r);return FuelUnits.normalize(r)}return r}
+function data(){const r=raw();if(window.FuelUnits){FuelUnits.seen(r);return FuelUnits.display?FuelUnits.display(r):FuelUnits.normalize(r)}return r}
+/* the volume unit on screen: م³, or لتر when the reader chose litres (units.js) */
+const VU=()=>window.FuelUnits&&FuelUnits.dispName?FuelUnits.dispName():M3K;const VL=()=>window.FuelUnits&&FuelUnits.dispLabel?FuelUnits.dispLabel():tr(M3K,'m³');
 const qty=v=>fn(Math.round(v*100)/100);
 /* quantity beside every value: fuel volumes add up in cubic metres (units.js), other units (cylinders…) stay per unit.
    A quantity is {m, o}: m = م³ (net of returns), o = {unit: quantity}. */
 const M3K='م³';const QZ=()=>({m:0,o:{}});
-function qAdd(Q,r){const q=(r.q||0)-(r.rq||0);if(!q)return Q;if(r.u===M3K)Q.m+=q;else{const k=r.u||tr('وحدة','unit');Q.o[k]=(Q.o[k]||0)+q}return Q}
+function qAdd(Q,r){const q=(r.q||0)-(r.rq||0);if(!q)return Q;if(r.u===VU())Q.m+=q;else{const k=r.u||tr('وحدة','unit');Q.o[k]=(Q.o[k]||0)+q}return Q}
 const qHas=Q=>!!Q&&(Math.abs(Q.m)>0.0005||Object.keys(Q.o).some(k=>Math.abs(Q.o[k])>0.0005));
 const qShort=v=>{const a=Math.abs(v);if(a>=1e6)return String(+(v/1e6).toFixed(a>=1e8?0:a>=1e7?1:2))+tr(' مليون',' M');if(a>=1e5)return fn(Math.round(v/1e3))+tr(' ألف',' K');if(a>=100)return fn(Math.round(v));return fn(Math.round(v*10)/10)};
-function qTxt(Q,full){if(!qHas(Q))return '—';const f=full?qty:qShort;const out=[];if(Math.abs(Q.m)>0.0005)out.push(f(Q.m)+' '+tr(M3K,'m³'));Object.keys(Q.o).filter(k=>Math.abs(Q.o[k])>0.0005).forEach(k=>out.push(f(Q.o[k])+' '+k));return out.join(' · ')}
+function qTxt(Q,full){if(!qHas(Q))return '—';const f=full?qty:qShort;const out=[];if(Math.abs(Q.m)>0.0005)out.push(f(Q.m)+' '+VL());Object.keys(Q.o).filter(k=>Math.abs(Q.o[k])>0.0005).forEach(k=>out.push(f(Q.o[k])+' '+k));return out.join(' · ')}
 const qH=(Q,full)=>qHas(Q)?`<span dir="${EN()?'ltr':'rtl'}" style="unicode-bidi:isolate;white-space:nowrap">${esc(qTxt(Q,full))}</span>`:'—';
 const qNum=Q=>qHas(Q)?(Math.abs(Q.m)>0.0005?Q.m:Object.values(Q.o).reduce((a,v)=>a+v,0)):-1e18;
 function bounds(rows){if(!rows.length)return null;let a=rows[0].d,b=a;rows.forEach(r=>{if(r.d<a)a=r.d;if(r.d>b)b=r.d});return {min:a,max:b}}
@@ -206,6 +208,7 @@ function toolbar(){return `<div class="toolbar sm-acts">
   ${data().length?`<button class="btn" data-sm="export">${I.down}${esc(tr('تصدير التحليل Excel','Export analysis (Excel)'))}</button><button class="btn" data-sm="print">${esc(tr('طباعة / PDF','Print / PDF'))}</button>`:''}
   ${SM.batches.length?`<button class="btn ghost" data-sm="files">${esc(tr('الملفات المستوردة','Imported files'))} <span class="num">${SM.batches.length}</span></button>`:''}
   ${SM.local?`<button class="btn ghost" data-sm="drop-local">${esc(tr('إغلاق العرض المؤقت','Close temporary view'))}</button>`:''}
+  ${data().length&&window.FuelUnits&&FuelUnits.unitToggle?FuelUnits.unitToggle():''}
   <input type="file" id="sm-file" accept="${FileImport.ACCEPT}" hidden></div>`}
 function viewSms(){
   if(!SM.loaded){load().then(()=>{if(S.view==='sms055')render()});return heroHtml(esc(tr('جارٍ تحميل بيانات SMS055…','Loading SMS055 data…')),null)+'<div class="panel muted">'+esc(tr('جارٍ التحميل…','Loading…'))+'</div>'}
@@ -239,7 +242,7 @@ function viewSms(){
   const ins=[];const tp=A.prods[0];
   if(dNet!=null)ins.push([dNet>=0?'o':'w',dNet>=0?'▲':'▼',tr(`صافي المبيعات <b>${money(A.net)}</b> د.ل، ${dNet>=0?'بزيادة':'بانخفاض'} <b>${Math.abs(Math.round(dNet*10)/10)}%</b> عن الفترة السابقة المماثلة (${fdi(pFrom)} – ${fdi(pTo)}: ${money(B.net)} د.ل).`,`Net sales <b>${money(A.net)}</b> LYD, ${dNet>=0?'up':'down'} <b>${Math.abs(Math.round(dNet*10)/10)}%</b> on the same-length previous period (${fdi(pFrom)} – ${fdi(pTo)}: ${money(B.net)} LYD).`)]);
   else ins.push(['','i',tr(`صافي المبيعات <b>${money(A.net)}</b> د.ل خلال <b>${activeDays}</b> يوم بيع، بمتوسط <b>${money(avgDay)}</b> د.ل يوميًا. لا تتوفر بيانات للفترة السابقة للمقارنة؛ استورد ملف الفترة السابقة لتظهر المقارنة.`,`Net sales <b>${money(A.net)}</b> LYD over <b>${activeDays}</b> sales days, <b>${money(avgDay)}</b> LYD a day on average. No previous-period data to compare; import it to see the comparison.`)]);
-  if(qHas(A.Q))ins.push(['','▤',tr(`الكمية الصافية المباعة <b>${esc(qTxt(A.Q,true))}</b> بقيمة <b>${money2(A.net)}</b> د.ل${A.Q.m>0.0005&&!Object.keys(A.Q.o).length?`، بمتوسط <b>${money2(A.net/A.Q.m)}</b> د.ل للمتر المكعب`:''}.`,`Net quantity sold <b>${esc(qTxt(A.Q,true))}</b> worth <b>${money2(A.net)}</b> LYD${A.Q.m>0.0005&&!Object.keys(A.Q.o).length?`, <b>${money2(A.net/A.Q.m)}</b> LYD per cubic metre on average`:''}.`)]);
+  if(qHas(A.Q))ins.push(['','▤',tr(`الكمية الصافية المباعة <b>${esc(qTxt(A.Q,true))}</b> بقيمة <b>${money2(A.net)}</b> د.ل${A.Q.m>0.0005&&!Object.keys(A.Q.o).length?`، بمتوسط <b>${money2(A.net/A.Q.m)}</b> د.ل ${VU()===M3K?'للمتر المكعب':'للتر'}`:''}.`,`Net quantity sold <b>${esc(qTxt(A.Q,true))}</b> worth <b>${money2(A.net)}</b> LYD${A.Q.m>0.0005&&!Object.keys(A.Q.o).length?`, <b>${money2(A.net/A.Q.m)}</b> LYD per ${VU()===M3K?'cubic metre':'litre'} on average`:''}.`)]);
   if(tp&&A.net)ins.push(['','1',tr(`المنتج الأعلى: <b>${esc(tp.pn)}</b> بنسبة <b>${pct(tp.net,A.net)}%</b> من صافي المبيعات (${qty(tp.q)} ${esc(tp.u||'')}).`,`Top product: <b>${esc(tp.pn)}</b>, <b>${pct(tp.net,A.net)}%</b> of net sales (${qty(tp.q)} ${esc(tp.u||'')}).`)]);
   if(custs.length){const sh=pct(top10v,A.net);ins.push([sh>=60?'w':'','10',tr(`أعلى 10 زبائن يمثلون <b>${sh}%</b> من صافي المبيعات${sh>=60?'، تركّز مرتفع يستحق متابعة المخاطر الائتمانية':''}. أكبر زبون: <b>${esc(custs[0].cn)}</b> (${money(custs[0].net)} د.ل).`,`The top 10 customers are <b>${sh}%</b> of net sales${sh>=60?', a high concentration worth credit-risk follow-up':''}. Largest: <b>${esc(custs[0].cn)}</b> (${money(custs[0].net)} LYD).`)])}
   if(A.rv>0)ins.push([retRate>=2?'c':'w','↩',tr(`المرتجعات <b>${money(A.rv)}</b> د.ل (<b>${retRate}%</b> من المبيعات) لدى <b>${retC.length}</b> زبون، أعلاها لدى <b>${esc(retC[0].cn)}</b>.`,`Returns <b>${money(A.rv)}</b> LYD (<b>${retRate}%</b> of sales) from <b>${retC.length}</b> customers, most from <b>${esc(retC[0].cn)}</b>.`)]);
@@ -326,8 +329,8 @@ function exportXlsx(){const R=range(),rows=pick(data(),R.from,R.to),A=agg(rows);
     {[tr('البند','Item')]:tr('المرتجعات (د.ل)','Returns (LYD)'),[tr('القيمة','Value')]:Math.round(A.rv*100)/100},{[tr('البند','Item')]:tr('صافي المبيعات (د.ل)','Net sales (LYD)'),[tr('القيمة','Value')]:Math.round(A.net*100)/100},
     {[tr('البند','Item')]:tr('الكمية الصافية','Net quantity'),[tr('القيمة','Value')]:qTxt(A.Q,true)},{[tr('البند','Item')]:tr('عدد الحركات','Lines'),[tr('القيمة','Value')]:A.n},{[tr('البند','Item')]:tr('الزبائن النشطون','Active customers'),[tr('القيمة','Value')]:A.custs.length},{[tr('البند','Item')]:tr('أيام البيع','Sales days'),[tr('القيمة','Value')]:A.day.size}];
   const prod=A.prods.map(p=>({'رقم المنتج':p.p,'اسم المنتج':p.pn,'وحدة القياس':p.u,'الكمية':Math.round(p.q*1000)/1000,'القيمة':Math.round(p.v*100)/100,'الكمية المسترجعة':Math.round(p.rq*1000)/1000,'القيمة المسترجعة':Math.round(p.rv*100)/100,'الصافي':Math.round(p.net*100)/100,'عدد الزبائن':p.cust.size}));
-  const cust=A.custs.slice().sort((a,b)=>b.net-a.net).map((c,i)=>({'م':i+1,'رقم العميل':c.c,'اسم الزبون':c.cn,'الحركات':c.n,'أيام الشراء':c.days.size,'الكمية (م³)':Math.round(c.Q.m*1000)/1000,'كميات بوحدات أخرى':Object.entries(c.Q.o).map(([k,v])=>`${Math.round(v*1000)/1000} ${k}`).join(' · '),'المبيعات':Math.round(c.v*100)/100,'المرتجع':Math.round(c.rv*100)/100,'الصافي':Math.round(c.net*100)/100,'الحصة %':pct(c.net,A.net),'آخر شراء':c.last}));
-  const day=[...A.day.values()].sort((a,b)=>a.d.localeCompare(b.d)).map(d=>({'التاريخ':d.d,'الحركات':d.n,'الزبائن':d.cust.size,'الكمية (م³)':Math.round(d.Q.m*1000)/1000,'المبيعات':Math.round(d.v*100)/100,'المرتجع':Math.round(d.rv*100)/100,'الصافي':Math.round((d.v-d.rv)*100)/100}));
+  const cust=A.custs.slice().sort((a,b)=>b.net-a.net).map((c,i)=>({'م':i+1,'رقم العميل':c.c,'اسم الزبون':c.cn,'الحركات':c.n,'أيام الشراء':c.days.size,['الكمية ('+VU()+')']:Math.round(c.Q.m*1000)/1000,'كميات بوحدات أخرى':Object.entries(c.Q.o).map(([k,v])=>`${Math.round(v*1000)/1000} ${k}`).join(' · '),'المبيعات':Math.round(c.v*100)/100,'المرتجع':Math.round(c.rv*100)/100,'الصافي':Math.round(c.net*100)/100,'الحصة %':pct(c.net,A.net),'آخر شراء':c.last}));
+  const day=[...A.day.values()].sort((a,b)=>a.d.localeCompare(b.d)).map(d=>({'التاريخ':d.d,'الحركات':d.n,'الزبائن':d.cust.size,['الكمية ('+VU()+')']:Math.round(d.Q.m*1000)/1000,'المبيعات':Math.round(d.v*100)/100,'المرتجع':Math.round(d.rv*100)/100,'الصافي':Math.round((d.v-d.rv)*100)/100}));
   saveXlsx([[tr('ملخص','Summary'),sum],[tr('المنتجات','Products'),prod],[tr('الزبائن','Customers'),cust],[tr('يومي','Daily'),day]],`SMS055-analysis-${R.from}_${R.to}.xlsx`)}
 function printView(){try{window.print()}catch(e){}}
 
@@ -370,7 +373,7 @@ const __rp=recPanel;
 recPanel=function(id){const h=__rp(id);if(id!==UNIT)return h;
   let body;if(!SM.loaded){load().then(()=>{if(S.view==='org')render()});body=`<p class="muted">${esc(tr('جارٍ التحميل…','Loading…'))}</p>`}
   else if(!SM.rows.length)body=`<p class="muted" style="font-size:13px;line-height:1.8">${esc(SM.err==='denied'?tr('البيانات متاحة للإدارة والإدارة العامة.','Data is available to the department and the General Administration.'):tr('لم يُستورد أي ملف بعد. استورد تقرير SMS055 لتظهر المؤشرات.','No file imported yet. Import the SMS055 report to see the KPIs.'))}</p>`;
-  else{const bd=bounds(SM.rows),from=bd.max.slice(0,8)+'01',A=agg((window.FuelUnits?FuelUnits.normalize(SM.rows):SM.rows).filter(r=>r.d>=from));
+  else{const bd=bounds(SM.rows),from=bd.max.slice(0,8)+'01',A=agg((window.FuelUnits?(FuelUnits.display||FuelUnits.normalize)(SM.rows):SM.rows).filter(r=>r.d>=from));
     body=`<div class="sm-mini"><div><b class="num">${money(A.net)}</b><span>${esc(tr('صافي آخر شهر د.ل','Net, latest month LYD'))}</span></div>${qHas(A.Q)?`<div><b class="num">${qH(A.Q)}</b><span>${esc(tr('كمية آخر شهر','quantity, latest month'))}</span></div>`:''}<div><b class="num">${fn(A.custs.length)}</b><span>${esc(tr('زبون نشط','active customers'))}</span></div><div><b class="num">${pct(A.rv,A.v)}%</b><span>${esc(tr('نسبة المرتجع','return rate'))}</span></div></div><p class="muted" style="font-size:12px;margin:0">${esc(tr(`${fdi(from)} – ${fdi(bd.max)}`,`${fdi(from)} – ${fdi(bd.max)}`))}</p>`}
   return `<section class="panel"><h3 class="section-title">${esc(tr('مخرجات منظومة SMS055','SMS055 outputs'))} <small>${esc(tr('المبيعات والمرتجعات والزبائن','sales, returns and customers'))}</small></h3>${body}<button type="button" class="btn sm primary" data-org-go="sms055" style="margin-top:8px">${esc(tr('فتح لوحة مؤشرات SMS055','Open the SMS055 dashboard'))}</button></section>`+h};
 /* duties guide: a shortcut next to the department's duties */

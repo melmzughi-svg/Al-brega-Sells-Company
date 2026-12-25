@@ -210,7 +210,9 @@ async function loadSlice(S1,cfg,FS){try{const u=await recMyUnit();if(!u)return;c
 function UI(id){return S.ui['cx_'+id]||(S.ui['cx_'+id]={pre:'all',from:'',to:'',unit:'',prod:'',f:{},q:'',sort:'q',dir:'desc',lim:25})}
 function raw(id){const s=ST[id];return s.local?s.local.rows:s.rows}
 /* quantities shown in cubic metres (units.js): litres ÷ 1000, tonnes ÷ density; counts (cylinders) stay as they are */
-function data(id){const r=raw(id);if(window.FuelUnits){FuelUnits.seen(r);return FuelUnits.normalize(r)}return r}
+function m3rows(id){const r=raw(id);if(window.FuelUnits){FuelUnits.seen(r);return FuelUnits.normalize(r)}return r}
+/* the rows on screen: the same in the unit the reader chose, م³ or لتر (units.js) */
+function data(id){const r=raw(id);if(window.FuelUnits){FuelUnits.seen(r);return FuelUnits.display?FuelUnits.display(r):FuelUnits.normalize(r)}return r}
 const qty=v=>fn(Math.round(v*100)/100);
 function bounds(rows){if(!rows.length)return null;let a=rows[0].d,b=a;rows.forEach(r=>{if(r.d<a)a=r.d;if(r.d>b)b=r.d});return {min:a,max:b}}
 function range(id){const cfg=REPORTS[id],u=UI(id),bd=bounds(data(id));if(!bd)return null;let from=bd.min,to=bd.max;
@@ -220,6 +222,7 @@ function range(id){const cfg=REPORTS[id],u=UI(id),bd=bounds(data(id));if(!bd)ret
 function addMonths(d,n){const y=+d.slice(0,4),m=+d.slice(5,7)-1+n;return new Date(Date.UTC(y,m,1)).toISOString().slice(0,10)}
 /* the unit shown: the chosen product's unit, else the chosen unit, else the unit with most lines */
 function unitOf(id){const u=UI(id),rows=data(id);if(u.prod){const r=rows.find(r=>r.p===u.prod);if(r&&r.u)return r.u}
+  if(u.unit&&(u.unit==='م³'||u.unit==='لتر')&&window.FuelUnits&&FuelUnits.dispName)u.unit=FuelUnits.dispName();
   if(u.unit)return u.unit;const c=new Map();rows.forEach(r=>c.set(r.u||'',(c.get(r.u||'')||0)+1));let best='',n=-1;c.forEach((v,k)=>{if(v>n){n=v;best=k}});return best}
 function pick(id,rows,from,to,unit){const cfg=REPORTS[id],u=UI(id);return rows.filter(r=>r.d>=from&&r.d<=to&&(r.u||'')===unit&&(!u.prod||r.p===u.prod)&&cfg.filters.every(f=>!u.f[f.k]||r[f.k]===u.f[f.k]))}
 /* the sales dashboard shows each quantity with its value at the selling prices in effect for its month: the local
@@ -230,7 +233,7 @@ function valFn(id){if(id!=='sales')return null;const pm=window.__pm;if(!pm||!pm.
   const c=pm.PM.cfg;if(!c||!(c.products||[]).some(p=>(p.h||[]).some(h=>h.loc!=null||h.fx!=null)))return null;
   const fx=new Set((c.foreign||[]).map(String));const rates=(c.rates||[]).slice().sort((a,b)=>String(a.from).localeCompare(String(b.from)));
   const rate=d=>{if(!rates.length)return null;let e=null;rates.forEach(x=>{if(x.from<=d)e=x});return +(e||rates[0]).rate||null};
-  return r=>{const e=pm.priceAt(r.p,r.d);if(!e)return null;if(fx.has(String(r.c))){const rt=rate(r.d);return e.fx!=null&&rt?r.q*(+e.fx)*rt:null}return e.loc!=null?r.q*(+e.loc):null}}
+  return r=>{const e=pm.priceAt(r.p,r.d);if(!e)return null;if(fx.has(String(r.c))){const rt=rate(r.d);return e.fx!=null&&rt?r.q/(r.um||1)*(+e.fx)*rt:null}return e.loc!=null?r.q/(r.um||1)*(+e.loc):null}}
 const dinar=v=>{if(v==null||isNaN(v))return'—';const a=Math.abs(v);if(a>=1e9)return String(+(v/1e9).toFixed(2))+tr(' مليار',' bn');if(a>=1e6)return String(+(v/1e6).toFixed(a>=1e8?0:1))+tr(' مليون',' M');if(a>=1e4)return fn(Math.round(v/1e3))+tr(' ألف',' K');return fn(Math.round(v))};
 function agg(cfg,rows,val){const A={v:0,vq:0,hasV:!!val,n:rows.length,q:0,ent:new Map(),prod:new Map(),day:new Map(),grp:{},docs:new Set(),tr:0,trn:0};
   cfg.groups.forEach(g=>A.grp[g.k]=new Map());cfg.counters.forEach(c=>A.grp[c.k]=A.grp[c.k]||new Map());const E=cfg.ent;
@@ -254,7 +257,7 @@ function heroHtml(cfg,sub,v,delta,unit,extra){return `<div class="sm-hero"><div>
   <h2>${esc(tr(cfg.title[0],cfg.title[1]))}</h2><p>${sub}</p>${extra||''}</div>${v==null?'':`<div class="sm-hero-v"><b>${v}</b><span>${esc(tr('إجمالي الكمية','Total quantity'))}${unit?' · '+esc(unit):''}</span>${delta||''}</div>`}</div>`}
 function toolbar(id){const cfg=REPORTS[id],s=ST[id];return `<div class="toolbar sm-acts">
   ${s.canImport||!s.rows.length||s.err?`<button class="btn primary" data-cx="import" data-cx-id="${id}">${I.up}${esc(tr(`استيراد ملف ${cfg.label[0]}`,`Import ${cfg.label[1].toLowerCase()} file`))}</button>`:''}${s.sliced?`<span class="pill p-info" data-cx-sliced>${esc(tr('تعرض هذه اللوحة مبيعات المناطق المربوطة بجهتك فقط','This dashboard shows only the sales of the regions mapped to your unit'))}</span>`:''}
-  ${data(id).length?`<button class="btn" data-cx="export" data-cx-id="${id}">${I.down}${esc(tr('تصدير التحليل Excel','Export analysis (Excel)'))}</button><button class="btn" data-cx="print" data-cx-id="${id}">${esc(tr('طباعة / PDF','Print / PDF'))}</button>`:''}
+  ${data(id).length?`<button class="btn" data-cx="export" data-cx-id="${id}">${I.down}${esc(tr('تصدير التحليل Excel','Export analysis (Excel)'))}</button><button class="btn" data-cx="print" data-cx-id="${id}">${esc(tr('طباعة / PDF','Print / PDF'))}</button>${window.FuelUnits&&FuelUnits.unitToggle?FuelUnits.unitToggle():''}`:''}
   ${s.batches.length?`<button class="btn ghost" data-cx="files" data-cx-id="${id}">${esc(tr('الملفات المستوردة','Imported files'))} <span class="num">${s.batches.length}</span></button>`:''}
   ${s.local?`<button class="btn ghost" data-cx="drop-local" data-cx-id="${id}">${esc(tr('إغلاق العرض المؤقت','Close temporary view'))}</button>`:''}
   <input type="file" id="cx-file-${id}" accept="${FileImport.ACCEPT}" hidden></div>`}
@@ -330,7 +333,7 @@ function view(id){const cfg=REPORTS[id],s=ST[id];
   ${!A.n?`<div class="panel empty"><b>${esc(tr('لا توجد حركات','No lines'))}</b>${esc(tr('ضمن التصفية الحالية.','for the current filter.'))}</div>`:`
   <div class="kpis an-kpis">
    ${anKpi(tr('إجمالي الكمية','Total quantity'),qs(A.q),esc(`${unit} · ${fn(A.n)} ${tr('حركة','lines')}`))}
-   ${hv?anKpi(tr('قيمة الكمية بأسعار البيع','Value at selling prices'),dinar(A.v),esc(`${LYD} · ${tr('متوسط','average')} ${fn(Math.round(A.v/A.vq*100)/100)} ${tr('للوحدة','per unit')} (${unit})`)):''}
+   ${hv?anKpi(tr('قيمة الكمية بأسعار البيع','Value at selling prices'),dinar(A.v),esc(`${LYD} · ${tr('متوسط','average')} ${(p=>fn(p<10?Math.round(p*1000)/1000:Math.round(p*100)/100))(A.v/A.vq)} ${tr('للوحدة','per unit')} (${unit})`)):''}
    ${anKpi(tr(E.pl[1]==='customers'?'الزبائن النشطون':E.pl[0]==='مورد'?'الموردون':'المخازن النشطة',E.pl[1]==='customers'?'Active customers':E.pl[0]==='مورد'?'Suppliers':'Active stores'),fn(A.ents.length),esc(B?tr(`${fresh.length} جديد · ${lost.length} توقّف`,`${fresh.length} new · ${lost.length} stopped`):tr(`متوسط ${qs(A.ents.length?A.q/A.ents.length:0)} ${unit}`,`avg ${qs(A.ents.length?A.q/A.ents.length:0)} ${unit}`)))}
    ${anKpi(tr(M?'متوسط الكمية الشهرية':'متوسط الكمية اليومية',M?'Average monthly quantity':'Average daily quantity'),qs(avg),esc(`${unit} · ${activeDays} ${tr(M?'شهر':'يوم','active '+(M?'months':'days'))}`))}
    ${cfg.counters.map(c=>{const n=c.k===cfg.docs?A.docs.size:(A.g[c.k]||[]).filter(x=>x.l!=='—').length;const top=(A.g[c.k]||[])[0];return anKpi(tr(c.ar,c.en),fn(n),esc(c.k===cfg.docs?tr(`متوسط ${qs(n?A.q/n:0)} ${unit} لكل مستند`,`avg ${qs(n?A.q/n:0)} ${unit} each`):top?tr(`الأعلى: ${top.l}`,`Top: ${top.l}`):''))}).join('')}
@@ -372,7 +375,7 @@ async function importFile(id,file){const cfg=REPORTS[id],s=ST[id];toast(tr('جا
    <div class="sm-mini"><div><b class="num">${fn(P.rows.length)}</b><span>${esc(tr('حركة مقروءة','lines read'))}</span></div><div><b class="num">${periodLabel(cfg,P.from)} – ${periodLabel(cfg,P.to)}</b><span>${esc(tr('الفترة','Period'))}</span></div>
     ${[...byU.entries()].sort((a,b)=>b[1]-a[1]).slice(0,2).map(([k,v])=>`<div><b class="num">${qs(v)}</b><span>${esc(k||tr('الكمية','quantity'))}</span></div>`).join('')}<div><b class="num">${fn(es)}</b><span>${esc(tr(cfg.ent.pl[0],cfg.ent.pl[1]))}</span></div></div>
    <p class="muted" style="margin:4px 0;font-size:12.5px">${esc(tr(`الملف: ${P.file} · الورقة: ${P.sheet} · صف العناوين: ${P.header}`,`File: ${P.file} · sheet: ${P.sheet} · header row: ${P.header}`))}${P.skipped?` · <b style="color:var(--warn)">${esc(tr(`تُجوهل ${P.skipped} صف بلا تاريخ أو كمية أو جهة`,`${P.skipped} rows skipped (no date, quantity or party)`))}</b>`:''}</p>
-   ${window.FuelUnits?`<p class="muted" style="margin:0 0 4px;font-size:12px">${esc(tr('الكميات أعلاه بوحدات الملف الأصلية، وتُعرض في اللوحة بالمتر المكعب.','Quantities above are in the file’s own units; the dashboard shows them in cubic metres.'))}</p>`:''}
+   ${window.FuelUnits?`<p class="muted" style="margin:0 0 4px;font-size:12px">${esc(tr('الكميات أعلاه بوحدات الملف الأصلية، وتُعرض في اللوحة '+(window.FuelUnits&&FuelUnits.dispUnit&&FuelUnits.dispUnit()==='l'?'باللتر القياسي.':'بالمتر المكعب.'),'Quantities above are in the file’s own units; the dashboard shows them in cubic metres.'))}</p>`:''}
    <div class="sm-cols-map">${cfg.fields.filter(f=>(f!==F_TEMP&&f!==F_DENS)||P.map[f[0]]!=null).map(f=>`<span class="${P.map[f[0]]!=null?'ok':'no'}">${P.map[f[0]]!=null?'✓':'✗'} ${esc(tr(f[2],f[3]))}</span>`).join('')}</div>
    ${ov.length?`<div class="banner warn" style="margin-top:8px">${esc(tr(`تتداخل هذه الفترة مع ${ov.length} ملف محفوظ سابقًا:`,`This period overlaps ${ov.length} saved file(s):`))} ${ov.map(b=>esc(`${b.file} (${fdi(b.from)} – ${fdi(b.to)})`)).join('، ')}
      <label style="display:flex;gap:6px;align-items:center;margin-top:6px"><input type="checkbox" id="cx-replace" checked> ${esc(tr('استبدال الملفات المتداخلة بهذا الملف (يمنع تكرار الأرقام)','Replace the overlapping files with this one (avoids double counting)'))}</label></div>`:''}
@@ -445,5 +448,5 @@ recPanel=function(unit){const h=__rp(unit);if(unit!==UNIT)return h;
 const __vod=viewOrgDuties;
 viewOrgDuties=function(el){__vod(el);const sec=el.querySelector('#od-'+UNIT+' .od-acts');if(!sec)return;
   IDS.slice().reverse().forEach(id=>{if(!sec.querySelector(`[data-org-go="${id}"]`))sec.insertAdjacentHTML('afterbegin',`<button type="button" class="btn sm" data-org-go="${id}">${esc(tr(REPORTS[id].label[0],REPORTS[id].label[1]))}</button>`)})};
-window.__cx={ST,REPORTS,data,rebuildSlices,slicesStale,parseFile:(id,f)=>parseFile(REPORTS[id],f),load:(id,force)=>load(id,force),save:(id,P,replace)=>saveImport(id,P,replace)};
+window.__cx={ST,REPORTS,data:m3rows,rebuildSlices,slicesStale,parseFile:(id,f)=>parseFile(REPORTS[id],f),load:(id,force)=>load(id,force),save:(id,P,replace)=>saveImport(id,P,replace)};
 })();
