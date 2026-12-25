@@ -8,8 +8,9 @@
 const { open } = require('./harness');
 const SHOTS = process.env.SHOTS || '';
 const roles = { 'ad@test.ly': { role: 'admin', name: 'AD' }, 'clerk@test.ly': { role: 'editor', name: 'موظف البريد', unit: 'gm-rep' }, 'sec@test.ly': { role: 'editor', name: 'SEC', unit: 'gm' },
-  'w@test.ly': { role: 'editor', name: 'محرر الغربية', unit: 'w' }, 'e@test.ly': { role: 'editor', name: 'E', unit: 'e' }, 'wv@test.ly': { role: 'viewer', name: 'WV', unit: 'w' }, 'boss@test.ly': { role: 'editor', name: 'BOSS', unit: 'ca' } };
-const base = () => ({ roles, config: { main: { t1: 90, t2: 60, t3: 30 }, mail: { clerks: ['clerk@test.ly'], secret: ['sec@test.ly'] } }, contracts: {}, needs: {}, batches: {}, extensions: {}, letters: {}, companies: {}, tickets: {}, notices: {},
+  'w@test.ly': { role: 'editor', name: 'محرر الغربية', unit: 'w' }, 'e@test.ly': { role: 'editor', name: 'E', unit: 'e' }, 'wv@test.ly': { role: 'viewer', name: 'WV', unit: 'w' }, 'boss@test.ly': { role: 'editor', name: 'BOSS', unit: 'ca' },
+  'gmh@test.ly': { role: 'editor', name: 'المدير العام', unit: 'gm' }, 'mem@test.ly': { role: 'editor', name: 'العضو', unit: 'board' }, 'dg@test.ly': { role: 'editor', name: 'مكلَّف المدير العام', unit: 'gm' }, 'dm@test.ly': { role: 'editor', name: 'مكلَّف العضو', unit: 'board' } };
+const base = () => ({ roles, config: { main: { t1: 90, t2: 60, t3: 30 }, mail: { clerks: ['clerk@test.ly'], secret: ['sec@test.ly'], all: ['gmh@test.ly', 'mem@test.ly'], deleg: ['dg@test.ly', 'dm@test.ly'] } }, contracts: {}, needs: {}, batches: {}, extensions: {}, letters: {}, companies: {}, tickets: {}, notices: {},
   records: {}, assignments: {}, duties: {}, duty_work: {}, reports: {}, mail: {}, mail_seq: {}, mail_no: {}, mail_text: {}, files: {} });
 let fails = 0; const ok = (c, m) => { if (!c) { fails++; console.log('FAIL', m); } else console.log('ok  ', m); };
 const login = (email, data, o) => open(Object.assign({ user: { email, displayName: roles[email].name }, data, tz: 'Africa/Tripoli' }, o || {}));
@@ -33,9 +34,9 @@ const goMail = async p => { await p.evaluate(() => go('mail')); await p.waitForT
   await goMail(p);
   ok(await p.locator('.page-head h2').innerText() === 'البريد الصادر والوارد', 'the section opens');
   ok(await p.locator('#nav [data-v="mail"]').count() === 1, 'the section is in the side menu');
-  await p.click('[data-ml="cfg"]'); await p.fill('#ml-cf-c', 'clerk@test.ly, ali'); await p.fill('#ml-cf-s', 'sec@test.ly'); await p.click('[data-ml="cfg-save"]'); await p.waitForTimeout(300);
+  await p.click('[data-ml="cfg"]'); await p.fill('#ml-cf-c', 'clerk@test.ly, ali'); await p.fill('#ml-cf-s', 'sec@test.ly'); await p.fill('#ml-cf-a', 'gmh@test.ly, mem@test.ly'); await p.fill('#ml-cf-d', 'dg@test.ly'); await p.click('[data-ml="cfg-save"]'); await p.waitForTimeout(300);
   let cfg = (await db(p, 'config')).mail;
-  ok(cfg.clerks.join() === 'clerk@test.ly,ali@u.brega-sales.web.app' && cfg.secret.join() === 'sec@test.ly', 'clerks saved, a user name becomes its internal address');
+  ok(cfg.clerks.join() === 'clerk@test.ly,ali@u.brega-sales.web.app' && cfg.secret.join() === 'sec@test.ly' && cfg.all.join() === 'gmh@test.ly,mem@test.ly' && cfg.deleg.join() === 'dg@test.ly', 'clerks saved, a user name becomes its internal address');
   ok(s.errors.length === 0, 'no page errors (admin) ' + s.errors.join(' | ')); await s.browser.close();
 
   // ---- 2. the clerk registers incoming letters: scan required, serial numbers, referral
@@ -68,6 +69,13 @@ const goMail = async p => { await p.evaluate(() => go('mail')); await p.waitForT
   if (SHOTS) await p.screenshot({ path: SHOTS + '/mail-register-ar.png', fullPage: true });
   await p.click('.ml-tw tbody tr >> nth=0'); await p.waitForTimeout(300);
   ok(await p.locator('.drawer[data-ml-doc]').count() === 1 && await p.locator('.drawer .att-item').count() >= 1, 'entry drawer with the scanned letter');
+  await p.waitForTimeout(600);
+  ok(await p.locator('.drawer.ml-wide [data-ml-prev] .ml-pvbody img').count() === 1, 'the scanned letter is shown beside the entry');
+  ok(await p.locator('[data-ml-pvp]').isEnabled(), 'the preview can be printed');
+  const [pop] = await Promise.all([p.waitForEvent('popup'), p.evaluate(() => { window.__printed = 0; const o = window.open; window.open = function () { const w = o.apply(window, arguments); if (w) w.print = () => { window.__printed++; }; return w; }; document.querySelector('[data-ml-pvp]').click(); })]);
+  await p.waitForTimeout(500);
+  ok(await pop.locator('img').count() === 1 && await p.evaluate(() => window.__printed) === 1, 'print opens a plain window holding only the pages and prints it'); await pop.close();
+  await p.click('[data-ml-pvz]'); ok(await p.locator('.ml-pvbody.zoom').count() === 1, 'the page can be enlarged'); await p.click('[data-ml-pvz]');
   if (SHOTS) await p.screenshot({ path: SHOTS + '/mail-entry-ar.png' });
   ok(await p.evaluate(() => window.__xss) === 0, 'no script ran from letter fields');
   ok(s.errors.length === 0, 'no page errors (clerk) ' + s.errors.join(' | '));
@@ -129,6 +137,33 @@ const goMail = async p => { await p.evaluate(() => go('mail')); await p.waitForT
   await s.browser.close();
   s = await login('clerk@test.ly', seed2()); p = s.page; await goMail(p);
   ok(await p.locator('.ml-tw tbody tr').count() === 3, 'a mail clerk does not see confidential letters');
+
+  await s.browser.close();
+  // ---- 5b. who sees confidential mail, and the private letters between the board member and the general manager
+  s = await login('ad@test.ly', seed2()); p = s.page; await goMail(p);
+  ok(await p.locator('.ml-tw tbody tr').count() === 3, 'an administrator account does not see confidential mail as such');
+  await s.browser.close();
+  s = await login('gmh@test.ly', seed2()); p = s.page; await goMail(p);
+  ok(await p.locator('.ml-tw tbody tr').count() === 4 && (await p.locator('.ml-tw').innerText()).includes('مراسلة سرية'), 'the general manager sees every letter, confidential ones included');
+  await s.browser.close();
+  s = await login('dg@test.ly', seed2()); p = s.page; await goMail(p);
+  ok(await p.locator('.ml-tw tbody tr').filter({ hasText: 'مراسلة سرية' }).count() === 0, 'the entrusted person does not see other confidential mail');
+  await p.click('[data-ml="new"][data-dir="out"]'); await p.waitForTimeout(200);
+  ok((await p.locator('#ml-conf option').allInnerTexts()).some(t => t.includes('خاص')) && await p.locator('#ml-conf option[value="secret"]').count() === 0, 'the entrusted person registers private letters, not confidential ones');
+  await p.selectOption('#ml-conf', 'private');
+  await fillEntry(p, { ref: 'خ/1', party: 'عضو لجنة الإدارة', title: 'مراسلة خاصة بين العضو والمدير العام', people: 'gmh@test.ly, mem@test.ly' }); await attach(p, 'mail'); await save(p);
+  mail = await db(p, 'mail'); const pv1 = Object.values(mail).find(x => x.conf === 'private');
+  ok(pv1 && pv1.by === 'dg@test.ly' && pv1.vis.length === 0 && pv1.units.length === 0 && pv1.people.join() === 'gmh@test.ly,mem@test.ly', 'private letter registered by the entrusted person, naming the two only');
+  ok((await p.locator('.ml-tw tbody tr').filter({ hasText: 'مراسلة خاصة' }).innerText()).includes('خاص'), 'it shows as private to the one who registered it');
+  const snap3 = { mail: await db(p, 'mail'), mail_seq: await db(p, 'mail_seq'), mail_no: await db(p, 'mail_no'), files: await db(p, 'files') }; await s.browser.close();
+  const seed3 = () => Object.assign(base(), JSON.parse(JSON.stringify(snap3)));
+  s = await login('mem@test.ly', seed3()); p = s.page; await goMail(p);
+  ok(await p.locator('.ml-tw tbody tr').filter({ hasText: 'مراسلة خاصة' }).count() === 1, 'the board member sees the private letter');
+  await s.browser.close();
+  s = await login('dm@test.ly', seed3()); p = s.page; await goMail(p);
+  ok(await p.locator('.ml-tw tbody tr').filter({ hasText: 'مراسلة خاصة' }).count() === 0, 'the other entrusted person does not see it unless named');
+  await s.browser.close();
+  s = await login('clerk@test.ly', seed2()); p = s.page; await goMail(p);
 
   // ---- 6. cancellation keeps the number
   await p.click(`tr[data-ml-open="${idOf(`وارد/${Y}/0002`)}"]`); await p.waitForTimeout(250); await p.click('.drawer [data-ml="cancel"]'); await p.waitForTimeout(200);
