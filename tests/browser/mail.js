@@ -34,9 +34,47 @@ const goMail = async p => { await p.evaluate(() => go('mail')); await p.waitForT
   await goMail(p);
   ok(await p.locator('.page-head h2').innerText() === 'البريد الصادر والوارد', 'the section opens');
   ok(await p.locator('#nav [data-v="mail"]').count() === 1, 'the section is in the side menu');
-  await p.click('[data-ml="cfg"]'); await p.fill('#ml-cf-c', 'clerk@test.ly, ali'); await p.fill('#ml-cf-s', 'sec@test.ly'); await p.fill('#ml-cf-a', 'gmh@test.ly, mem@test.ly'); await p.fill('#ml-cf-d', 'dg@test.ly'); await p.click('[data-ml="cfg-save"]'); await p.waitForTimeout(300);
+  ok(await p.locator('#view .ml-cfwarn').count() === 1, 'the administrator is warned while nobody is named to see all confidential mail');
+  await p.click('.toolbar [data-ml="cfg"]'); await p.waitForTimeout(300);
+  ok(await p.locator('dialog textarea').count() === 0 && await p.locator('dialog .ml-cfwarn').count() === 1, 'the window has no typed address lists, and repeats the warning');
+  const pick = async (k, q, n) => { await p.fill('#ml-cf-' + k, q); await p.waitForTimeout(80); if (n === undefined) await p.press('#ml-cf-' + k, 'Enter'); else await p.locator(`[data-ml-found="${k}"] [data-ml-pick]`).nth(n).click(); await p.waitForTimeout(80); };
+  await p.fill('#ml-cf-clerks', 'موظف'); await p.waitForTimeout(80);
+  ok(await p.locator('[data-ml-found="clerks"] [data-ml-pick]').count() === 1 && /موظف البريد/.test(await p.locator('[data-ml-found="clerks"]').innerText()), 'searching by name lists the matching account with its department');
+  await p.press('#ml-cf-clerks', 'Enter'); await p.waitForTimeout(80);
+  ok(/موظف البريد/.test(await p.locator('[data-ml-cfsec="clerks"] .ml-who').innerText()) && await p.locator('[data-ml-found="clerks"] [data-e="clerk@test.ly"]').count() === 0, 'the picked person shows as a card and leaves the suggestions');
+  await p.fill('#ml-cf-clerks', 'nobody-like-this'); await p.waitForTimeout(80);
+  ok(await p.locator('[data-ml-found="clerks"] [data-ml-pick]').count() === 0 && /لا حساب بهذا الاسم/.test(await p.locator('[data-ml-found="clerks"]').innerText()), 'a name with no account cannot be added');
+  await pick('clerks', 'WV'); ok(/قارئ: لا يستطيع القيد/.test(await p.locator('[data-ml-cfsec="clerks"]').innerText()), 'a viewer named as a clerk is flagged');
+  await p.click('[data-ml-rm="clerks"][data-e="wv@test.ly"]'); await p.waitForTimeout(80);
+  ok(await p.locator('[data-ml-cfsec="clerks"] .ml-who').count() === 1, 'one click removes a person');
+  await pick('secret', 'sec@test'); await pick('all', 'المدير العام', 0); await pick('all', 'mem'); await pick('deleg', 'مكلَّف المدير');
+  ok(await p.locator('dialog .ml-cfwarn').count() === 0, 'the warning goes once somebody sees all confidential mail');
+  await p.click('[data-ml="cfg-save"]'); await p.waitForTimeout(200);
+  ok((await db(p, 'config')).mail === undefined && /يُضاف/.test(await p.locator('dialog .m-body').innerText()) && await p.locator('dialog .ml-rev').count() === 4, 'nothing is written before the summary of the change is confirmed');
+  if (SHOTS) await p.screenshot({ path: SHOTS + '/mail-clerks-review-ar.png' });
+  await p.click('[data-ml="cfg-back"]'); await p.waitForTimeout(100);
+  ok(await p.locator('[data-ml-cfsec="all"] .ml-who').count() === 2, 'going back keeps the choices');
+  if (SHOTS) { await p.fill('#ml-cf-deleg', 'مكل'); await p.waitForTimeout(100); await p.screenshot({ path: SHOTS + '/mail-clerks-pick-ar.png' }); await p.fill('#ml-cf-deleg', ''); }
+  await p.click('[data-ml="cfg-save"]'); await p.waitForTimeout(150); await p.click('[data-ml="cfg-ok"]'); await p.waitForTimeout(400);
   let cfg = (await db(p, 'config')).mail;
-  ok(cfg.clerks.join() === 'clerk@test.ly,ali@u.brega-sales.web.app' && cfg.secret.join() === 'sec@test.ly' && cfg.all.join() === 'gmh@test.ly,mem@test.ly' && cfg.deleg.join() === 'dg@test.ly', 'clerks saved, a user name becomes its internal address');
+  ok(cfg.clerks.join() === 'clerk@test.ly' && cfg.secret.join() === 'sec@test.ly' && cfg.all.join() === 'gmh@test.ly,mem@test.ly' && cfg.deleg.join() === 'dg@test.ly', 'the four lists are saved with the account addresses');
+  let lg = Object.values(await db(p, 'log')).filter(x => x.col === 'config' && x.id === 'mail');
+  ok(lg.length === 1 && lg[0].user === 'ad@test.ly' && /\+المدير العام/.test(lg[0].summary) && lg[0].summary.length <= 500, 'the change is written to the activity log with who was added');
+  ok(await p.locator('#view .ml-cfwarn').count() === 0, 'the page warning is gone');
+  await p.click('.toolbar [data-ml="cfg"]'); await p.waitForTimeout(300); await p.click('[data-ml="cfg-save"]'); await p.waitForTimeout(200);
+  ok(!(await p.evaluate(() => document.querySelector('dialog').open)) && Object.values(await db(p, 'log')).filter(x => x.id === 'mail').length === 1, 'saving with no change writes nothing');
+  // the same permissions from the users page
+  await p.evaluate(() => go('settings')); await p.waitForTimeout(600);
+  const row = e => p.locator(`#users-box tr:has([data-act="mail-perm"][data-e="${e}"])`);
+  ok(/مطّلع على السري/.test(await row('gmh@test.ly').innerText()) && /موظف بريد/.test(await row('clerk@test.ly').innerText()) && !/موظف بريد/.test(await row('w@test.ly').innerText()), 'the users table shows the mail permissions of each account');
+  await p.click('[data-act="mail-perm"][data-e="dm@test.ly"]'); await p.waitForTimeout(300);
+  ok(!(await p.isChecked('#ml-up-deleg')) && !(await p.isChecked('#ml-up-all')), 'the account window shows what it holds');
+  await p.check('#ml-up-deleg'); await p.click('[data-ml="up-save"]'); await p.waitForTimeout(500);
+  cfg = (await db(p, 'config')).mail; lg = Object.values(await db(p, 'log')).filter(x => x.id === 'mail');
+  ok(cfg.deleg.join() === 'dg@test.ly,dm@test.ly' && cfg.all.length === 2 && lg.length === 2 && /مكلَّف بالخاص/.test(await row('dm@test.ly').innerText()), 'granting from the users page changes the same list, is logged, and the badge appears');
+  await p.click('[data-act="mail-perm"][data-e="dm@test.ly"]'); await p.waitForTimeout(300); await p.uncheck('#ml-up-deleg'); await p.click('[data-ml="up-save"]'); await p.waitForTimeout(500);
+  ok((await db(p, 'config')).mail.deleg.join() === 'dg@test.ly' && !/مكلَّف بالخاص/.test(await row('dm@test.ly').innerText()), 'and withdrawing it from there too');
+  if (SHOTS) await p.screenshot({ path: SHOTS + '/users-mail-badges-ar.png' });
   ok(s.errors.length === 0, 'no page errors (admin) ' + s.errors.join(' | ')); await s.browser.close();
 
   // ---- 2. the clerk registers incoming letters: scan required, serial numbers, referral
