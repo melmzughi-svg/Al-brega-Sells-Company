@@ -70,6 +70,11 @@ const out = {};
     out.orgTask = await page.evaluate(() => ORG_TASKS.ca.includes('sms055'));
     // a file without the SMS055 columns is refused with a clear message
     await page.evaluate(() => go('sms055')); await page.waitForTimeout(400);
+    // the reader switches the quantities to litres: the net value stays, the quantity beside it is in litres
+    const hero = () => page.evaluate(() => { const h = document.querySelector('#view .sm-hero-v'); return { v: h.querySelector('b').textContent, t: h.textContent }; });
+    const h0 = await hero(); await page.click('#view [data-fu-du="l"]'); await page.waitForTimeout(400); const h1 = await hero();
+    out.litres = /م³/.test(h0.t) && /لتر/.test(h1.t) && !/م³/.test(h1.t) && h0.v === h1.v;
+    await page.click('#view [data-fu-du="m3"]'); await page.waitForTimeout(300); out.backToM3 = (await hero()).t === h0.t;
     await page.setInputFiles('#sm-file', { name: 'other.csv', mimeType: 'text/csv', buffer: Buffer.from('a,b,c\n1,2,3\n') }); await page.waitForTimeout(500);
     out.badFile = await page.evaluate(() => dlg.open && /لم نجد أعمدة/.test(dlg.textContent));
     await page.evaluate(() => dlg.close());
