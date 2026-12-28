@@ -117,6 +117,10 @@ const near = (a, b) => Math.abs(a - b) <= Math.max(0.02, Math.abs(b) * 1e-6);
         && t('بنزين ممتاز', 'لتر', 0.0611, 'self', 0, 0, 0.0611) && t('وقود الديزل', 'لتر', 0.0561, 'self', 0, 0, 0.0561); });
     // the invoice calculator
     await page.click('#view [data-brega="calc"]'); await page.waitForTimeout(300);
+    // an empty calculator shows a hint, not «no rule for this product»; a typed product without a rule still says so
+    const emptyTxt = await page.evaluate(() => document.getElementById('bs-out').textContent);
+    await page.fill('#dlg [data-bs-k="pn"]', 'زيت محركات'); await page.waitForTimeout(150); const noRuleTxt = await page.evaluate(() => document.getElementById('bs-out').textContent);
+    out.bregaCalcEmpty = !/لا توجد قاعدة/.test(emptyTxt) && !/خارج الحساب/.test(emptyTxt) && /اكتب المنتج/.test(emptyTxt) && /لا توجد قاعدة/.test(noRuleTxt) && /خارج الحساب/.test(noRuleTxt);
     await page.fill('#dlg [data-bs-k="pn"]', 'بنزين ممتاز'); await page.fill('#dlg [data-bs-k="q"]', '20000'); await page.fill('#dlg [data-bs-k="price"]', '0.15'); await page.waitForTimeout(200);
     out.bregaCalc = await page.evaluate(() => { const t = document.getElementById('bs-out').textContent.replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/[^0-9]/g, ' '); const z = t.replace(/\s+/g, ''); return /137800/.test(z) && /40000/.test(z) && /122200/.test(z); });
     // choosing market 1 (contracted stations) moves the Corporation's part to Brega as the distribution margin: 3,000 − 400 − 0 = 2,600

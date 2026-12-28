@@ -230,14 +230,16 @@ function calcBody(){const r=ruleAt(ST.date||undefined);const names=prodList().ma
    <div class="tablewrap" style="max-height:none;min-height:0"><table class="sm-tbl bs-tbl"><thead><tr><th>${esc(tr('المنتج','Product'))}</th><th>${esc(tr('الكمية','Quantity'))}</th><th>${esc(tr('الوحدة','Unit'))}</th><th>${esc(tr('سعر الوحدة د.ل','Unit price LYD'))}</th><th>${esc(tr('أو قيمة السطر د.ل','or line value LYD'))}</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>
    <button type="button" class="btn sm" data-brega="add" style="margin-top:8px">+ ${esc(tr('سطر','Line'))}</button>
    <div id="bs-out" aria-live="polite" style="margin-top:12px"></div></div>`}
-function outHtml(){const ls=ST.lines.map(lineOf);const res=ls.map(l=>({l,s:split(l)}));const T=total(ls);
+/* lines the user has not filled yet (no product typed) stay out of the result */
+const filled=()=>ST.lines.filter(l=>String(l.pn||'').trim()).map(lineOf);
+function outHtml(){const ls=filled();const res=ls.map(l=>({l,s:split(l)}));const T=total(ls);
   const body=res.map(({l,s})=>`<tr><td>${esc(l.pn||'—')}</td><td class="n">${s.ok?q3(s.qty)+' '+esc(tr(BAS[s.basis][0],BAS[s.basis][1])):'—'}</td><td class="n">${q2(l.amount)}</td>
     <td class="n"><b>${s.ok?q2(s.brega):'—'}</b></td><td class="n">${s.ok?q2(s.river):'—'}</td><td class="n">${s.ok&&s.noc!=null?q2(s.noc):'—'}</td><td>${s.ok?(s.over?`<small class="muted">${esc(tr('السعر أقل من حصة البريقة والنهر، فحصة المؤسسة بالسالب كما في التقرير','Price is below the Brega and River shares, so the Corporation share is negative, as in the report'))}</small>`:''):`<small class="muted">${esc(s.why||'')}</small>`}</td></tr>`).join('');
   return `<div class="pm-out bs-kpis"><div class="good"><b>${q2(T.brega)}</b><span>${esc(tr('حصة شركة البريقة د.ل','Brega share LYD'))}</span></div>
     <div><b>${q2(T.river)}</b><span>${esc(tr('حصة النهر الصناعي د.ل','Great Man-Made River share LYD'))}</span></div>
     <div><b>${q2(T.noc)}</b><span>${esc(tr('حصة المؤسسة الوطنية للنفط د.ل','National Oil Corporation share LYD'))}</span></div>
     <div><b>${q2(T.amount)}</b><span>${esc(tr('قيمة الفاتورة المحسوبة د.ل','Invoice value counted LYD'))}</span></div></div>
-   <div class="tablewrap" style="max-height:none;min-height:0;margin-top:10px"><table class="sm-tbl pm-tbl"><thead><tr><th>${esc(tr('المنتج','Product'))}</th><th class="n">${esc(tr('الكمية','Quantity'))}</th><th class="n">${esc(tr('القيمة د.ل','Value LYD'))}</th><th class="n">${esc(tr('البريقة د.ل','Brega LYD'))}</th><th class="n">${esc(tr('النهر د.ل','River LYD'))}</th><th class="n">${esc(tr('المؤسسة د.ل','Corporation LYD'))}</th><th></th></tr></thead><tbody>${body}</tbody></table></div>
+   <div class="tablewrap" style="max-height:none;min-height:0;margin-top:10px"><table class="sm-tbl pm-tbl"><thead><tr><th>${esc(tr('المنتج','Product'))}</th><th class="n">${esc(tr('الكمية','Quantity'))}</th><th class="n">${esc(tr('القيمة د.ل','Value LYD'))}</th><th class="n">${esc(tr('البريقة د.ل','Brega LYD'))}</th><th class="n">${esc(tr('النهر د.ل','River LYD'))}</th><th class="n">${esc(tr('المؤسسة د.ل','Corporation LYD'))}</th><th></th></tr></thead><tbody>${body||`<tr><td colspan="7" class="muted" style="text-align:center">${esc(tr('اكتب المنتج والكمية لتظهر الحصص.','Enter a product and a quantity to see the shares.'))}</td></tr>`}</tbody></table></div>
    ${T.miss?`<p class="sm-note" style="margin:8px 0 0">${esc(tr(`${T.miss} سطر خارج الحساب بقيمة ${q2(T.missAmt)} د.ل (انظر السبب بجانبه).`,`${T.miss} lines left out, value ${q2(T.missAmt)} LYD (see the reason beside each).`))}</p>`:''}`}
 function refreshOut(){const el=document.getElementById('bs-out');if(el)el.innerHTML=outHtml()}
 function canEdit(){try{return !!(window.__pm&&window.__pm.PM.canEdit)}catch(e){return false}}
@@ -287,7 +289,7 @@ document.addEventListener('click',e=>{const a=e.target.closest&&e.target.closest
   if(act==='ref-go'){RS.date=a.dataset.d>today()?a.dataset.d:(a.dataset.d||today());RS.edit=null;refDlg();return}
   if(act==='ref-print'){try{window.print()}catch(e2){}return}
   if(act==='save-rule'){saveRule(a);return}
-  if(act==='copy'){const ls=ST.lines.map(lineOf),T=total(ls);const t=tr(`حصة شركة البريقة: ${q2(T.brega)} د.ل\nحصة النهر الصناعي: ${q2(T.river)} د.ل\nحصة المؤسسة الوطنية للنفط: ${q2(T.noc)} د.ل\nقيمة الفاتورة: ${q2(T.amount)} د.ل`,
+  if(act==='copy'){const ls=filled(),T=total(ls);const t=tr(`حصة شركة البريقة: ${q2(T.brega)} د.ل\nحصة النهر الصناعي: ${q2(T.river)} د.ل\nحصة المؤسسة الوطنية للنفط: ${q2(T.noc)} د.ل\nقيمة الفاتورة: ${q2(T.amount)} د.ل`,
     `Brega share: ${q2(T.brega)} LYD\nGreat Man-Made River share: ${q2(T.river)} LYD\nNational Oil Corporation share: ${q2(T.noc)} LYD\nInvoice value: ${q2(T.amount)} LYD`);
     try{navigator.clipboard.writeText(t).then(()=>{if(typeof toast==='function')toast(tr('نُسخت النتيجة','Copied'))})}catch(e2){}return}});
 const onEdit=e=>{const el=e.target;if(!el.closest)return;if(el.id==='rf-date'){if(e.type==='change'&&/^\d{4}-\d{2}-\d{2}$/.test(el.value)){RS.date=el.value;refDlg()}return}if(el.dataset&&el.dataset.rf){if(e.type==='input'&&RS.edit==='b')bulAuto(el);return}if(el.id==='bs-date'){ST.date=el.value;refreshOut();return}if(el.id==='bs-mk'){ST.mk=el.value;refreshOut();return}if(el.id==='bs-fx'){ST.fx=el.checked;refreshOut();return}
