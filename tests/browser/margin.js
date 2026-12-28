@@ -144,6 +144,15 @@ const near = (a, b) => Math.abs(a - b) <= Math.max(0.02, Math.abs(b) * 1e-6);
       return bad.length ? bad.join(',') : n === 50 && p1.v === 0.14 && p1.u === 'لتر' && p2.v === 0.8949 && p2.u === 'اسطوانة' && p3 === null; });
     await page.evaluate(() => { const d = document.getElementById('dlg'); if (d.open) d.close(); }); await page.click('#view [data-brega="ref"]'); await page.waitForTimeout(300);
     out.bregaRefDlg = await page.evaluate(() => { const d = document.querySelector('#dlg .bs-ref'); if (!d) return false; const t = d.textContent; return d.querySelectorAll('table').length === 12 && /سوق 0/.test(t) && /سوق 7/.test(t) && /6\.5503/.test(t) && /969\.25/.test(t) && /190950/.test(t) && /0\.67/.test(t); });
+    // the product filter and the indicator cards
+    const kAll = await page.evaluate(() => document.querySelector('#dlg .rf-kpis').textContent);
+    await page.selectOption('#rf-fam', 'diesel'); await page.waitForTimeout(250);
+    out.bregaRefFilter = await page.evaluate((kAll) => { const d = document.querySelector('#dlg .bs-ref'), k = d.querySelector('.rf-kpis').textContent, T = [...d.querySelectorAll('table')];
+      const mk = T.filter(x => /هامش التخزين/.test(x.textContent)); const rows = mk.reduce((n, x) => n + x.querySelectorAll('tbody tr').length, 0);
+      return /6\.5503/.test(kAll) && /0\.0889 – 0\.1500/.test(kAll) && /4\.8991/.test(kAll) && document.querySelectorAll('#dlg .rf-kpis > div').length === 6
+        && mk.length === 8 && rows === 9 && !/أسطوانة غاز 11/.test(mk.map(x => x.textContent).join('')) && /0\.0889 – 0\.1500/.test(k) && /0\.0511 – 0\.0611/.test(k) && /0\.0250/.test(k) && document.getElementById('rf-fam').value === 'diesel'; }, kAll);
+    await page.screenshot({ path: '/tmp/f1.png' });
+    await page.selectOption('#rf-fam', ''); await page.waitForTimeout(250);
     // editing the structure: a row that does not add up is refused; a valid change is saved with its effective date and leaves earlier days alone
     const lastCfg = () => page.evaluate(() => { const l = window.__FBLOG.filter(x => x[0] === 'set' && x[1] === 'margin' && x[2] === 'prices').pop(); return l ? { ref: (l[3].ref || []).length, bul: (l[3].bul || []).length } : null; });
     await page.click('#dlg [data-brega="ref-edit-s"]'); await page.waitForTimeout(250);
