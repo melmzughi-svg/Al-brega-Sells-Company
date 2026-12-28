@@ -117,6 +117,10 @@ const near = (a, b) => Math.abs(a - b) <= Math.max(0.02, Math.abs(b) * 1e-6);
         && t('بنزين ممتاز', 'لتر', 0.0611, 'self', 0, 0, 0.0611) && t('وقود الديزل', 'لتر', 0.0561, 'self', 0, 0, 0.0561); });
     // the invoice calculator
     await page.click('#view [data-brega="calc"]'); await page.waitForTimeout(300);
+    // an empty calculator shows a hint, not «no rule for this product»; a typed product without a rule still says so
+    const emptyTxt = await page.evaluate(() => document.getElementById('bs-out').textContent);
+    await page.fill('#dlg [data-bs-k="pn"]', 'زيت محركات'); await page.waitForTimeout(150); const noRuleTxt = await page.evaluate(() => document.getElementById('bs-out').textContent);
+    out.bregaCalcEmpty = !/لا توجد قاعدة/.test(emptyTxt) && !/خارج الحساب/.test(emptyTxt) && /اكتب المنتج/.test(emptyTxt) && /لا توجد قاعدة/.test(noRuleTxt) && /خارج الحساب/.test(noRuleTxt);
     await page.fill('#dlg [data-bs-k="pn"]', 'بنزين ممتاز'); await page.fill('#dlg [data-bs-k="q"]', '20000'); await page.fill('#dlg [data-bs-k="price"]', '0.15'); await page.waitForTimeout(200);
     out.bregaCalc = await page.evaluate(() => { const t = document.getElementById('bs-out').textContent.replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/[^0-9]/g, ' '); const z = t.replace(/\s+/g, ''); return /137800/.test(z) && /40000/.test(z) && /122200/.test(z); });
     // choosing market 1 (contracted stations) moves the Corporation's part to Brega as the distribution margin: 3,000 − 400 − 0 = 2,600
@@ -132,14 +136,28 @@ const near = (a, b) => Math.abs(a - b) <= Math.max(0.02, Math.abs(b) * 1e-6);
         && Math.abs(S.split({ pn: 'ديزل', q: 1000, u: 'لتر', amount: 150, date: '2027-02-01' }).brega - 10.335) < 1e-9 && window.__FBLOG.some(x => x[0] === 'set' && x[1] === 'log' && x[3].action === 'brega-share'); });
     // the reference price structure: every row adds up to its sale price, the calculator reproduces it, and the screen lists all markets
     out.bregaRefSums = await page.evaluate(() => { const S = window.BregaShare, R = S.REF, U = { L: 'لتر', cyl: 'اسطوانة', kg: 'كغ', m3: 'م³' }; let n = 0, bad = [];
-      for (const m of R.markets) for (const r of m.rows) { n++; const sum = (r[4] || 0) + (r[5] || 0) + (r[6] || 0) + r[7]; if (Math.abs(sum - r[8]) > 0.00015) bad.push(m.k + ':' + r[1] + ':sum');
+      for (const m of S.structAt(R.date).markets) for (const r of m.rows) { n++; const sum = (r[4] || 0) + (r[5] || 0) + (r[6] || 0) + r[7]; if (Math.abs(sum - r[8]) > 0.00015) bad.push(m.k + ':' + r[1] + ':sum');
         const f = S.FAM.find(x => x.k === r[1]); const s = S.split({ pn: f.ar, q: 1, u: U[r[3]], amount: r[8], ch: m.ch, date: R.date });
         if (!s.ok || Math.abs(s.brega - ((r[4] || 0) + (r[5] || 0))) > 0.00015 || Math.abs(s.river - (r[6] || 0)) > 0.00015 || Math.abs(s.noc - r[7]) > 0.00015) bad.push(m.k + ':' + r[1] + ':split'); }
       const B = R.bulletin; for (const r of B.rows) if (Math.abs(r[2] * B.rate / r[3] - r[4]) > 0.0006) bad.push('bulletin:' + r[0]);
       const p1 = S.refPrice('بنزين ممتاز', '1s'), p2 = S.refPrice('أسطوانة 15', '6d'), p3 = S.refPrice('زيت محركات', '2');
-      return bad.length ? bad.join(',') : n === 50 && p1.v === 0.14 && p1.u === 'لتر' && p2.v === 0.8949 && p2.u === 'اسطوانة' && p3 === null; });
+      return bad.length ? bad.join(',') : n === 58 && p1.v === 0.14 && p1.u === 'لتر' && p2.v === 0.8949 && p2.u === 'اسطوانة' && p3 === null; });
     await page.evaluate(() => { const d = document.getElementById('dlg'); if (d.open) d.close(); }); await page.click('#view [data-brega="ref"]'); await page.waitForTimeout(300);
-    out.bregaRefDlg = await page.evaluate(() => { const d = document.querySelector('#dlg .bs-ref'); if (!d) return false; const t = d.textContent; return d.querySelectorAll('table').length === 12 && /سوق 0/.test(t) && /سوق 7/.test(t) && /6\.5503/.test(t) && /969\.25/.test(t) && /190950/.test(t) && /0\.67/.test(t); });
+    out.bregaRefDlg = await page.evaluate(() => { const d = document.querySelector('#dlg .bs-ref'); if (!d) return false; const t = d.textContent; return d.querySelectorAll('table').length === 15 && /سوق 0/.test(t) && /سوق 7/.test(t) && /6\.5503/.test(t) && /969\.25/.test(t) && /190950/.test(t) && /0\.67/.test(t); });
+    // markets 5 and 9: priced from the bulletin, 0.0689 to Brega, no River share in dollars or dinars
+    out.bregaIntlMarkets = await page.evaluate(() => { const S = window.BregaShare, eq = (a, b) => Math.abs(a - b) < 1e-6, M = S.structAt('2026-12-22').markets, m5 = M.find(m => m.k === '5'), m9 = M.find(m => m.k === '9');
+      const a = S.split({ pn: 'وقود الديزل', q: 1000, u: 'لتر', amount: 5264.4, ch: 'intl', date: '2026-12-22' }), b = S.split({ pn: 'وقود الديزل', q: 1000, u: 'لتر', amount: 5264.4, ch: 'std', date: '2026-12-22' }), j = S.refPrice('وقود الطائرات', '5', '2026-12-22');
+      return m5.rows.length === 5 && m5.rows[0][8] === 4.8991 && eq(m5.rows[0][7], 4.8302) && m5.rows[1][8] === 1.023 && eq(m5.rows[4][8], 4.3887) && m9.rows.length === 3 && m9.rows[0][8] === 5.2644 && eq(m9.rows[2][7], 2.8829)
+        && eq(a.brega, 68.9) && a.river === 0 && eq(a.noc, 5195.5) && eq(b.river, 25) && j.v === 4.8991 && /سوق 9/.test(document.querySelector('#dlg .bs-ref').textContent); });
+    // the product filter and the indicator cards
+    const kAll = await page.evaluate(() => document.querySelector('#dlg .rf-kpis').textContent);
+    await page.selectOption('#rf-fam', 'diesel'); await page.waitForTimeout(250);
+    out.bregaRefFilter = await page.evaluate((kAll) => { const d = document.querySelector('#dlg .bs-ref'), k = d.querySelector('.rf-kpis').textContent, T = [...d.querySelectorAll('table')];
+      const mk = T.filter(x => /هامش التخزين/.test(x.textContent)); const rows = mk.reduce((n, x) => n + x.querySelectorAll('tbody tr').length, 0);
+      return /6\.5503/.test(kAll) && /0\.0889 – 0\.1500/.test(kAll) && /4\.8991/.test(kAll) && document.querySelectorAll('#dlg .rf-kpis > div').length === 6
+        && mk.length === 9 && rows === 11 && !/أسطوانة غاز 11/.test(mk.map(x => x.textContent).join('')) && /0\.0889 – 0\.1500/.test(k) && /0\.0511 – 0\.0611/.test(k) && /0\.0250/.test(k) && document.getElementById('rf-fam').value === 'diesel'; }, kAll);
+    await page.screenshot({ path: '/tmp/f1.png' });
+    await page.selectOption('#rf-fam', ''); await page.waitForTimeout(250);
     // editing the structure: a row that does not add up is refused; a valid change is saved with its effective date and leaves earlier days alone
     const lastCfg = () => page.evaluate(() => { const l = window.__FBLOG.filter(x => x[0] === 'set' && x[1] === 'margin' && x[2] === 'prices').pop(); return l ? { ref: (l[3].ref || []).length, bul: (l[3].bul || []).length } : null; });
     await page.click('#dlg [data-brega="ref-edit-s"]'); await page.waitForTimeout(250);
@@ -154,13 +172,20 @@ const near = (a, b) => Math.abs(a - b) <= Math.max(0.02, Math.abs(b) * 1e-6);
         && window.__FBLOG.some(x => x[0] === 'set' && x[1] === 'log' && x[3].action === 'price-structure') && !document.querySelector('#dlg [data-rf]'); }, [refused, rc0, rc1]);
     // a new weekly bulletin: the dinar price per litre follows the dollar rate; older days still show the older bulletin
     await page.click('#dlg [data-brega="ref-edit-b"]'); await page.waitForTimeout(250);
+    // two daily bulletins typed in: their average fills the weekly light-diesel price and the rate
+    await page.fill('#dlg [data-rf="d|0|0"]', '2026-12-21'); await page.fill('#dlg [data-rf="d|0|1"]', '247'); for (const [c, v] of [[2, '1000'], [3, '600'], [4, '500'], [5, '950'], [6, '6.5']]) await page.fill(`#dlg [data-rf="d|0|${c}"]`, v);
+    await page.fill('#dlg [data-rf="d|1|0"]', '2026-12-22'); for (const [c, v] of [[2, '1010'], [3, '610'], [4, '510'], [5, '960'], [6, '6.7']]) await page.fill(`#dlg [data-rf="d|1|${c}"]`, v);
+    await page.waitForTimeout(100); const dAvg = [await page.inputValue('#dlg [data-rf="b|0|0"]'), await page.inputValue('#dlg [data-rf="b|rate"]')];
     await page.fill('#dlg [data-rf="from"]', '2026-12-28'); await page.fill('#dlg [data-rf="to"]', '2027-01-03'); await page.fill('#dlg [data-rf="b|rate"]', '6.6'); await page.waitForTimeout(100);
     const auto = await page.inputValue('#dlg [data-rf="b|0|2"]');
     await page.click('#dlg [data-brega="ref-save"]'); await page.waitForTimeout(800); const rc2 = await lastCfg();
     await page.fill('#rf-date', '2026-12-22'); await page.dispatchEvent('#rf-date', 'change'); await page.waitForTimeout(300);
-    out.bregaBulletinEdit = await page.evaluate(([auto, rc2]) => { const S = window.BregaShare, t = document.querySelector('#dlg .bs-ref').textContent;
-      return auto === '5.3044' && rc2.bul === 1 && rc2.ref === 1 && S.bulAt('2026-12-30').rate === 6.6 && S.bulAt('2026-12-30').to === '2027-01-03' && S.bulAt('2026-12-27').rate === 6.5503 && S.refHistory().length === 4
-        && /6\.5503/.test(t) && !/5\.3044/.test(t) && document.getElementById('rf-date').value === '2026-12-22'; }, [auto, rc2]);
+    await page.screenshot({ path: '/tmp/d1.png' });
+    out.bregaBulletinEdit = await page.evaluate(([auto, rc2, dAvg]) => { const S = window.BregaShare, t = document.querySelector('#dlg .bs-ref').textContent;
+      const D0 = S.REF.bulletin.daily, Dn = S.bulAt('2026-12-30').daily, tb = document.querySelector('#dlg .rf-daily');
+      if (!(dAvg[0] === '1005.00' && dAvg[1] === '6.6000' && D0.length === 5 && Math.abs(D0.reduce((a, r) => a + r[2], 0) / 5 - 969.25) < 1e-9 && Math.abs(D0.reduce((a, r) => a + r[6], 0) / 5 - 6.5503) < 1e-9 && Dn.length === 2 && Dn[1][2] === 1010 && Dn[0][1] === '247' && tb && /943\.50/.test(tb.textContent) && /969\.25/.test(tb.textContent) && /6\.5503/.test(tb.textContent))) return false;
+      return auto === '5.5000' && rc2.bul === 1 && rc2.ref === 1 && S.bulAt('2026-12-30').rate === 6.6 && S.bulAt('2026-12-30').to === '2027-01-03' && S.bulAt('2026-12-27').rate === 6.5503 && S.refHistory().length === 4
+        && /6\.5503/.test(t) && !/5\.5000/.test(t) && document.getElementById('rf-date').value === '2026-12-22'; }, [auto, rc2, dAvg]);
     await page.evaluate(() => { const d = document.getElementById('dlg'); if (d.open) d.close(); });
     // price list import
     const pl = await page.evaluate(async () => __pmXlsx('prices', 'قائمة الأسعار', [{ 'رمز المنتج': '16291', 'اسم المنتج': 'غاز البترول المسال', 'تكلفة الوحدة': 8.5, 'السعر المحلي': 11, 'سعر الأجانب': 3.2, 'تاريخ السريان': '2026-10-01' }]));
