@@ -170,6 +170,20 @@ const near = (a, b) => Math.abs(a - b) <= Math.max(0.02, Math.abs(b) * 1e-6);
       return /القطاع العام/.test(refused) && rc0.ref === 0 && rc1.ref === 1 && S.refPrice('بنزين ممتاز', '2', '2027-03-05').v === 0.2 && S.refPrice('بنزين ممتاز', '2', '2027-02-28').v === 0.15 && S.refPrice('بنزين ممتاز', '3', '2027-03-05').v === 0.15
         && S.structAt('2027-03-05').from === '2027-03-01' && S.structAt('2026-12-28').base === true && eq(b.noc, 0.0611) && eq(a.brega, 0.0689) && eq(a.river, 0.02) && eq(a.noc, 0.1111)
         && window.__FBLOG.some(x => x[0] === 'set' && x[1] === 'log' && x[3].action === 'price-structure') && !document.querySelector('#dlg [data-rf]'); }, [refused, rc0, rc1]);
+    // receiving a bulletin file: the daily lines, averages, rate, period and airport prices fill the form; nothing is saved by it
+    await page.click('#dlg [data-brega="ref-edit-b"]'); await page.waitForTimeout(250);
+    const csv = ['التاريخ,رقم النشرة,الديزل الخفيف,الديزل الثقيل,الزيت الثقيل,كيروسين جيت,سعر الصرف', '2026/12/21,247,1000.00,600.00,500.00,950.00,6.5000', '22/12/2026,248,1010.00,610.00,510.00,960.00,6.7000', 'الاجمالي,,2010,1210,1010,1910,13.2',
+      'متوسط سعر وقود الديزل الخفيف / رمز المنتج 44347,1005.00,دولار للطن', 'متوسط سعر الصرف خلال الفترة,6.6000,دينار', 'سعر وقود الكيروسين (Jet),4.9851,دينار / لتر', 'يطبق السعر على الفترة من 2026/12/28م الى 2027/01/03م.', 'السعر,1.050,1.250,4.400,0.68'].join('\n');
+    await page.setInputFiles('#rf-file', { name: 'نشرة.csv', mimeType: 'text/csv', buffer: Buffer.from('\ufeff' + csv, 'utf8') }); await page.waitForTimeout(1200);
+    const nBefore = await page.evaluate(() => window.__FBLOG.filter(x => x[0] === 'set' && x[1] === 'margin').length);
+    out.bregaBulletinFile = await page.evaluate((nBefore) => { const g = k => (document.querySelector(`#dlg [data-rf="${k}"]`) || {}).value, msg = document.getElementById('rf-imp').textContent, S = window.BregaShare;
+      const scan = S.parseBulletin([{ ocr: true, grid: [['6.5389 921.00 475 593.25 93425 3 2026/12/15 ل'], ['6.5673 979.00 $07.25 657.25 1,003.25 246 2026/12/18']] }]);
+      return g('d|0|0') === '2026-12-21' && g('d|0|1') === '247' && g('d|1|0') === '2026-12-22' && g('d|1|2') === '1010.00' && g('d|1|6') === '6.7000' && g('d|2|0') === '' && g('b|rate') === '6.6000' && g('b|0|0') === '1005.00' && g('b|1|0') === '605.00'
+        && g('b|0|2') === '5.5000' && g('b|3|2') === '4.9851' && g('from') === '2026-12-28' && g('to') === '2027-01-03' && g('a|0') === '1.05' && g('a|3') === '0.68' && /اليومية: 2/.test(msg) && /راجع الأرقام/.test(msg)
+        && window.__FBLOG.filter(x => x[0] === 'set' && x[1] === 'margin').length === nBefore && S.parseBulletin([{ grid: [['لا شيء', 5]] }]).found === 0
+        && scan.daily.length === 2 && scan.daily[0][2] === null && scan.daily[0][4] === null && scan.daily[0][3] === 593.25 && scan.daily[1][2] === 1003.25 && scan.avg[0] === null && scan.partial === true; }, nBefore);
+    await page.screenshot({ path: '/tmp/i1.png' });
+    await page.click('#dlg [data-brega="ref-cancel"]'); await page.waitForTimeout(200);
     // a new weekly bulletin: the dinar price per litre follows the dollar rate; older days still show the older bulletin
     await page.click('#dlg [data-brega="ref-edit-b"]'); await page.waitForTimeout(250);
     // two daily bulletins typed in: their average fills the weekly light-diesel price and the rate

@@ -189,7 +189,7 @@ function refDlg(){const d=RS.date||today(),V=structAt(d),B=bulAt(d),E=RS.edit,ce
   const DH=[tr('ديزل خفيف','Light diesel'),tr('ديزل ثقيل','Heavy diesel'),tr('زيت ثقيل','Heavy fuel oil'),tr('وقود الطائرات','Jet fuel'),tr('سعر الصرف','LYD per USD')];
   const DL=(B.daily||[]),newWk=E==='b'&&d>B.to,avg=c=>{const v=DL.map(r=>r[c]).filter(x=>x!=null);return v.length?v.reduce((a,b)=>a+b,0)/v.length:null};
   const dHead=`<thead><tr><th>${esc(tr('التاريخ','Date'))}</th><th>${esc(tr('رقم النشرة','Bulletin no.'))}</th>${DH.map((h,i)=>`<th class="n">${esc(h)}</th>`).join('')}</tr></thead>`;
-  const daily=E==='b'?`<h4 style="margin:6px 0 6px">${esc(tr('النشرة اليومية العالمية (دولار للطن)','Daily world bulletin (USD per tonne)'))}</h4><p class="sm-note" style="margin:0 0 6px">${esc(tr('أدخل أيام النشرة، فيُحسب متوسط الأسبوع وسعر الصرف تلقائيًا في الجدول الذي تحتها. اترك الصف فارغًا إن لم تصدر نشرة ذلك اليوم.','Enter the bulletin days; the weekly average and the rate below follow. Leave a row empty when no bulletin was issued that day.'))}</p>
+  const daily=E==='b'?`<div class="pm-set rf-file" style="flex-wrap:wrap;margin:2px 0 10px;align-items:center"><button type="button" class="btn" data-brega="ref-file">${esc(tr('استقبال ملف النشرة','Receive a bulletin file'))}</button><input type="file" id="rf-file" hidden accept="${esc(window.FileImport&&FileImport.ACCEPT||'.xlsx,.xls,.csv,.pdf,.jpg,.jpeg,.png')}"><span class="sm-note" id="rf-imp" role="status" style="flex:1 1 260px">${esc(tr('نشرة يومية أو أسبوعية أو شهرية: ملف Excel أو PDF أو صورة ممسوحة. تُملأ الخانات من الملف فتراجعها قبل الحفظ.','A daily, weekly or monthly bulletin: Excel, PDF or a scanned picture. The form is filled from the file for you to check before saving.'))}</span></div><h4 style="margin:6px 0 6px">${esc(tr('النشرة اليومية العالمية (دولار للطن)','Daily world bulletin (USD per tonne)'))}</h4><p class="sm-note" style="margin:0 0 6px">${esc(tr('أدخل أيام النشرة، فيُحسب متوسط الأسبوع وسعر الصرف تلقائيًا في الجدول الذي تحتها. اترك الصف فارغًا إن لم تصدر نشرة ذلك اليوم.','Enter the bulletin days; the weekly average and the rate below follow. Leave a row empty when no bulletin was issued that day.'))}</p>
      <div class="tablewrap" style="max-height:none;min-height:0"><table class="sm-tbl pm-tbl rf-daily">${dHead}<tbody>${[0,1,2,3,4,5,6].map(i=>{const r=newWk?[]:(DL[i]||[]);return `<tr><td>${inp(`d|${i}|0`,r[0]||'',128,'date')}</td><td>${inp(`d|${i}|1`,r[1]||'',52,'text')}</td>${[2,3,4,5,6].map(c=>`<td class="n">${inp(`d|${i}|${c}`,r[c],70)}</td>`).join('')}</tr>`}).join('')}</tbody></table></div>
      <h4 style="margin:14px 0 6px">${esc(tr('متوسط الأسبوع والسعر بالدينار','Weekly average and the dinar price'))}</h4>`
    :DL.length?`<h4 style="margin:10px 0 6px">${esc(tr('النشرة اليومية العالمية (دولار للطن)','Daily world bulletin (USD per tonne)'))} · <span class="num">${esc(DL[0][0])}</span> ${esc(tr('إلى','to'))} <span class="num">${esc(DL[DL.length-1][0])}</span></h4>
@@ -245,6 +245,67 @@ function bulAuto(el){const k=el.dataset.rf||'';const m=/^b\|(\d)\|([01])$/.exec(
   else if(/^d\|\d\|[2-6]$/.test(k)){/* daily rows: the averages feed the weekly table */
     const av=c=>{const L=[];for(let i=0;i<7;i++){const x=v(`d|${i}|${c}`);if(x!=null&&x>0)L.push(x)}return L.length?L.reduce((a,b)=>a+b,0)/L.length:null},set=(q,x,n)=>{const e=D.querySelector(`[data-rf="${q}"]`);if(e&&x!=null)e.value=(Math.round(x*Math.pow(10,n))/Math.pow(10,n)).toFixed(n)};
     [2,3,4,5].forEach((c,i)=>set(`b|${i}|0`,av(c),2));set('b|rate',av(6),4);REF.bulletin.rows.forEach((r,i)=>one(i))}}
+
+/* ---------- receiving a bulletin file ----------
+   The file (Excel, CSV, PDF, a scan or a photo) is read by the shared reader (fileimport.js; a scan goes through its own
+   review window first). From the rows it gives, this picks out: the daily lines (a date with four prices and a rate),
+   the averages beside the product codes, the average rate, the period the prices apply to and the airport prices.
+   Whatever is found fills the entry form; nothing is saved until the user has looked at it and pressed save. */
+const BCODES=['44347','44348','55590','26401'];
+const latin=s=>String(s==null?'':s).replace(/[٠-٩]/g,d=>'٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/[۰-۹]/g,d=>'۰۱۲۳۴۵۶۷۸۹'.indexOf(d)).replace(/٫/g,'.').replace(/٬/g,',');
+function cellNum(c){if(typeof c==='number')return isFinite(c)?c:null;const s=latin(c).replace(/\s/g,'');if(!/^-?\d{1,3}(,\d{3})*(\.\d+)?$|^-?\d+(\.\d+)?$/.test(s))return null;const n=+s.replace(/,/g,'');return isFinite(n)?n:null}
+function isoOf(y,m,d){y=+y;m=+m;d=+d;if(!(y>1990&&y<2100&&m>=1&&m<=12&&d>=1&&d<=31))return null;return `${y}-${String(m).padStart(2,'0')}-${String(d).padStart(2,'0')}`}
+const DATE_RE=/(\d{4})\s*[\/\-.]\s*(\d{1,2})\s*[\/\-.]\s*(\d{1,2})|(\d{1,2})\s*[\/\-.]\s*(\d{1,2})\s*[\/\-.]\s*(\d{4})/g;
+function datesIn(c){if(c instanceof Date&&!isNaN(c))return [isoOf(c.getFullYear(),c.getMonth()+1,c.getDate())].filter(Boolean);const out=[];let m;const s=latin(c);DATE_RE.lastIndex=0;
+  while((m=DATE_RE.exec(s))){const v=m[1]?isoOf(m[1],m[2],m[3]):isoOf(m[6],m[5],m[4]);if(v)out.push(v)}return out}
+const isRate=v=>v!=null&&v>0.5&&v<50,isUsd=v=>v!=null&&v>=50&&v<100000;
+function parseBulletin(sheets){const R={daily:[],avg:[null,null,null,null],lyd:[null,null,null,null],rate:null,from:'',to:'',air:null};const seen=new Set();
+  (sheets||[]).forEach(sh=>((sh&&sh.grid)||[]).forEach(row=>{const cells=(row||[]).filter(c=>c!=null&&String(c).trim()!=='');if(!cells.length)return;const text=latin(cells.map(c=>c instanceof Date?'':String(c)).join(' '));
+    /* a scan often gives a whole table line as one cell: take it word by word, by position from the date outwards, and keep only
+       figures written the way the bulletin writes them (two decimals for a price, three or four for the rate); the rest stay empty */
+    if(sh.ocr||cells.length<=2){const tk=text.split(/\s+/).filter(Boolean),ti=tk.findIndex(t=>datesIn(t).length===1&&t.replace(DATE_RE,'').replace(/[م.]/g,'')==='');
+      if(ti>=0&&tk.length>=6&&cells.length<=2){const side=ti>=tk.length/2?tk.slice(Math.max(0,ti-6),ti).reverse():tk.slice(ti+1,ti+7),day=datesIn(tk[ti])[0];
+        const pr=t=>{const v=/^\d{1,3}(,\d{3})*\.\d{2}$|^\d+\.\d{2}$/.test(t||'')?+t.replace(/,/g,''):null;return v!=null&&v>=100&&v<=5000?v:null},rt=t=>{const v=/^\d{1,2}\.\d{3,4}$/.test(t||'')?+t:null;return isRate(v)?v:null};
+        const r=[day,/^\d{1,4}$/.test(side[0]||'')?side[0]:'',pr(side[1]),pr(side[2]),pr(side[3]),pr(side[4]),rt(side[5])];
+        if(r.slice(2).filter(v=>v!=null).length>=2&&!seen.has(day)){seen.add(day);R.daily.push(r);R.partial=R.partial||r.slice(2).some(v=>v==null)||!r[1];R.scan=true;return}}}
+    /* a daily line: one cell that is only a date, at one end of the row, then [number,] four prices and the rate */
+    const di=cells.findIndex(c=>datesIn(c).length===1&&(c instanceof Date||latin(c).replace(DATE_RE,'').replace(/[\sم.]/g,'')===''));
+    if(di===0||di===cells.length-1){let nums=cells.filter((c,i)=>i!==di).map(cellNum);if(di!==0)nums=nums.reverse();
+      if(nums.length>=5&&nums.length<=6&&nums.every(v=>v!=null)){const no=nums.length===6?String(nums[0]):'',p=nums.slice(-5),day=datesIn(cells[di])[0];
+        if(p.slice(0,4).every(isUsd)&&isRate(p[4])&&!seen.has(day)){seen.add(day);R.daily.push([day,no].concat(p));return}}}
+    /* an average beside a product code: dollars per tonne when large, dinars per litre when small */
+    const ci=BCODES.findIndex(c=>new RegExp('(^|\\D)'+c+'(\\D|$)').test(text));
+    if(ci>=0){cells.forEach(c=>{const v=cellNum(c);if(v==null||String(v)===BCODES[ci])return;if(isUsd(v)&&R.avg[ci]==null)R.avg[ci]=v;else if(isRate(v)&&R.lyd[ci]==null)R.lyd[ci]=v})}
+    else if(/jet|جيت|طائرات|طيران/i.test(text)&&/دينار|لتر/.test(text)&&!/مطار|تشجيعي/.test(text)){const v=cells.map(cellNum).find(isRate);if(v!=null&&R.lyd[3]==null)R.lyd[3]=v}
+    if(/سعر\s*الصرف/.test(text)&&/متوسط/.test(text)&&R.rate==null){const v=cells.map(cellNum).find(isRate);if(v!=null)R.rate=v;else{const m=/(\d+\.\d+)/.exec(text.replace(DATE_RE,''));if(m&&isRate(+m[1]))R.rate=+m[1]}}
+    /* the period the prices apply to */
+    if(!R.from&&/يطبق|يُطبق|اعتبار|بداية/.test(text)){const ds=[];cells.forEach(c=>datesIn(c).forEach(d=>ds.push(d)));if(ds.length>=2){ds.sort();R.from=ds[0];R.to=ds[ds.length-1]}}
+    /* the airport prices: the row labelled «السعر» with four small numbers, in the order of the document */
+    if(!R.air){const li=cells.findIndex(c=>/^\s*السعر\s*$/.test(String(c)));if(li===0||li===cells.length-1){let n=cells.filter((c,i)=>i!==li).map(cellNum);if(li!==0)n=n.reverse();if(n.length===4&&n.every(v=>v!=null&&v>0&&v<50))R.air=n}}}));
+  R.daily.sort((a,b)=>a[0].localeCompare(b[0]));R.daily=R.daily.slice(-7);
+  if(R.daily.length&&R.daily.every(r=>r.slice(2).every(v=>v!=null))){const L=R.daily,av=c=>L.reduce((a,r)=>a+r[c],0)/L.length;[2,3,4,5].forEach((c,i)=>{if(R.avg[i]==null)R.avg[i]=Math.round(av(c)*100)/100});if(R.rate==null)R.rate=Math.round(av(6)*1e4)/1e4}
+  R.found=R.daily.length+R.avg.filter(v=>v!=null).length+(R.rate!=null?1:0)+(R.air?1:0);return R}
+/* put what a file gave into the entry form (the form must be open) */
+function fillBulletin(R){const D=document.getElementById('dlg');if(!D||RS.edit!=='b')return false;const set=(k,v)=>{const e=D.querySelector(`[data-rf="${k}"]`);if(e&&v!=null&&v!=='')e.value=String(v)};
+  if(R.daily.length)for(let i=0;i<7;i++){const r=R.daily[i]||['','',null,null,null,null,null];['','',2,2,2,2,4].forEach((dp,c)=>{const e=D.querySelector(`[data-rf="d|${i}|${c}"]`);if(e)e.value=r[c]==null?'':(c<2?r[c]:(+r[c]).toFixed(dp))})}
+  if(R.rate!=null)set('b|rate',(+R.rate).toFixed(4));
+  R.avg.forEach((v,i)=>{if(v!=null)set(`b|${i}|0`,(+v).toFixed(2))});
+  const rate=num((D.querySelector('[data-rf="b|rate"]')||{}).value);
+  REF.bulletin.rows.forEach((r,i)=>{const u=num((D.querySelector(`[data-rf="b|${i}|0"]`)||{}).value),l=num((D.querySelector(`[data-rf="b|${i}|1"]`)||{}).value);
+    if(R.lyd[i]!=null)set(`b|${i}|2`,(+R.lyd[i]).toFixed(4));else if(u>0&&l>0&&rate>0&&(R.avg[i]!=null||R.rate!=null))set(`b|${i}|2`,(Math.round(u*rate/l*1e4)/1e4).toFixed(4))});
+  if(R.air)R.air.forEach((v,i)=>set(`a|${i}`,v));
+  if(R.from)set('from',R.from);if(R.to)set('to',R.to);return true}
+async function importBulletin(file){const say=(t,bad)=>{const e=document.getElementById('rf-imp');if(e){e.textContent=t;e.classList.toggle('bs-warn',!!bad)}};
+  if(!file)return;if(!window.FileImport||!FileImport.readGrids)return say(tr('قارئ الملفات غير متاح في هذه الصفحة.','The file reader is not available on this page.'),1);
+  say(tr('جارٍ قراءة الملف…','Reading the file…'));let sheets;
+  try{sheets=await FileImport.readGrids(file)}catch(e){if(RS.edit!=='b'||!document.querySelector('#dlg .bs-ref')){RS.edit='b';refDlg()}return say(e&&e.cancelled?tr('أُلغيت القراءة.','Reading cancelled.'):tr('تعذرت قراءة الملف: ','Could not read the file: ')+(e&&e.message||e),1)}
+  /* a scan's review window replaces this one: open the entry form again before filling it */
+  if(RS.edit!=='b'||!document.querySelector('#dlg [data-rf="b|rate"]')){RS.edit='b';refDlg()}
+  const R=parseBulletin(sheets);if(!R.found)return say(tr('لم أجد في الملف جدول نشرة: لا أيام بتاريخ وأسعار، ولا متوسطات بجانب رموز المنتجات. أدخل الأرقام يدويًا.','No bulletin table found in the file: no dated lines with prices and no averages beside the product codes. Enter the figures by hand.'),1);
+  fillBulletin(R);const parts=[];if(R.daily.length)parts.push(tr(`أيام النشرة اليومية: ${R.daily.length}`,`${R.daily.length} daily lines`));const na=R.avg.filter(v=>v!=null).length;if(na)parts.push(tr(`المتوسطات: ${na} من 4`,`${na} of 4 averages`));
+  if(R.rate!=null)parts.push(tr(`سعر الصرف ${R.rate}`,`rate ${R.rate}`));if(R.air)parts.push(tr('أسعار المطارات','airport prices'));if(R.from)parts.push(tr(`الفترة ${R.from} إلى ${R.to}`,`period ${R.from} to ${R.to}`));
+  const scan=R.scan||(sheets||[]).some(x=>x&&x.ocr);
+  say(tr(`قُرئ من «${file.name}»: ${parts.join('، ')}. ${scan?'الملف ممسوح ضوئيًا والقراءة الآلية قد تخطئ أو تترك خانات فارغة: طابق كل رقم مع الأصل وأكمل الناقص':'راجع الأرقام وأكمل الناقص'} ثم اضغط «حفظ التغيير».`,`Read from “${file.name}”: ${parts.join(', ')}. ${scan?'This is a scan and automatic reading can be wrong or leave gaps: check every figure against the original and complete what is missing':'Check the figures and complete what is missing'}, then press “Save the change”.`),scan&&R.partial)}
 
 /* ---------- the invoice calculator ---------- */
 const ST={lines:[{pn:'',q:'',u:'لتر',price:'',amt:''}],date:'',mk:'6o',fx:false};
@@ -331,17 +392,18 @@ document.addEventListener('click',e=>{const a=e.target.closest&&e.target.closest
   if(act==='ref-edit-s'||act==='ref-edit-b'){if(!canEdit())return;RS.edit=act==='ref-edit-s'?'s':'b';refDlg();return}
   if(act==='ref-cancel'){RS.edit=null;refDlg();return}
   if(act==='ref-save'){saveRef();return}
+  if(act==='ref-file'){const f=document.getElementById('rf-file');if(f){f.value='';f.click()}return}
   if(act==='ref-go'){RS.date=a.dataset.d>today()?a.dataset.d:(a.dataset.d||today());RS.edit=null;refDlg();return}
   if(act==='ref-print'){try{window.print()}catch(e2){}return}
   if(act==='save-rule'){saveRule(a);return}
   if(act==='copy'){const ls=filled(),T=total(ls);const t=tr(`حصة شركة البريقة: ${q2(T.brega)} د.ل\nحصة النهر الصناعي: ${q2(T.river)} د.ل\nحصة المؤسسة الوطنية للنفط: ${q2(T.noc)} د.ل\nقيمة الفاتورة: ${q2(T.amount)} د.ل`,
     `Brega share: ${q2(T.brega)} LYD\nGreat Man-Made River share: ${q2(T.river)} LYD\nNational Oil Corporation share: ${q2(T.noc)} LYD\nInvoice value: ${q2(T.amount)} LYD`);
     try{navigator.clipboard.writeText(t).then(()=>{if(typeof toast==='function')toast(tr('نُسخت النتيجة','Copied'))})}catch(e2){}return}});
-const onEdit=e=>{const el=e.target;if(!el.closest)return;if(el.id==='rf-fam'){if(e.type==='change'){RS.fam=el.value;refDlg()}return}if(el.id==='rf-date'){if(e.type==='change'&&/^\d{4}-\d{2}-\d{2}$/.test(el.value)){RS.date=el.value;refDlg()}return}if(el.dataset&&el.dataset.rf){if(e.type==='input'&&RS.edit==='b')bulAuto(el);return}if(el.id==='bs-date'){ST.date=el.value;refreshOut();return}if(el.id==='bs-mk'){ST.mk=el.value;refreshOut();return}if(el.id==='bs-fx'){ST.fx=el.checked;refreshOut();return}
+const onEdit=e=>{const el=e.target;if(!el.closest)return;if(el.id==='rf-file'){if(e.type==='change'&&el.files&&el.files[0])importBulletin(el.files[0]);return}if(el.id==='rf-fam'){if(e.type==='change'){RS.fam=el.value;refDlg()}return}if(el.id==='rf-date'){if(e.type==='change'&&/^\d{4}-\d{2}-\d{2}$/.test(el.value)){RS.date=el.value;refDlg()}return}if(el.dataset&&el.dataset.rf){if(e.type==='input'&&RS.edit==='b')bulAuto(el);return}if(el.id==='bs-date'){ST.date=el.value;refreshOut();return}if(el.id==='bs-mk'){ST.mk=el.value;refreshOut();return}if(el.id==='bs-fx'){ST.fx=el.checked;refreshOut();return}
   const k=el.dataset&&el.dataset.bsK;if(!k)return;const tr0=el.closest('[data-bs-row]');if(!tr0)return;const l=ST.lines[+tr0.dataset.bsRow];if(!l)return;l[k]=el.value;
   if(k==='pn'&&e.type==='change'&&!l.price){const p=refPrice(l.pn,ST.mk,ST.date||today())||priceFor(l.pn);if(p){if(p.u!=='م³'){l.u=p.u;const us0=tr0.querySelector('[data-bs-k="u"]');if(us0)us0.value=p.u}const row=tr0.querySelector('[data-bs-k="price"]'),us=tr0.querySelector('[data-bs-k="u"]');if(p.u==='م³'){l.u='م³';if(us)us.value='م³'}l.price=String(p.v);if(row)row.value=l.price}}
   refreshOut()};
 document.addEventListener('input',onEdit);document.addEventListener('change',onEdit);
 
-window.BregaShare={DEFAULT,FAM,REF,refPrice,setRef,structAt,bulAt,refHistory,openRef:refDlg,setRules,rules,ruleAt,current,family,isJet,channelOf,litresOf,split,total,label,openCalc,_st:ST};
+window.BregaShare={parseBulletin,fillBulletin,importBulletin,DEFAULT,FAM,REF,refPrice,setRef,structAt,bulAt,refHistory,openRef:refDlg,setRules,rules,ruleAt,current,family,isJet,channelOf,litresOf,split,total,label,openCalc,_st:ST};
 })();
