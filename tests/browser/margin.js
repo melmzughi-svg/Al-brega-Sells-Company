@@ -136,21 +136,26 @@ const near = (a, b) => Math.abs(a - b) <= Math.max(0.02, Math.abs(b) * 1e-6);
         && Math.abs(S.split({ pn: 'ديزل', q: 1000, u: 'لتر', amount: 150, date: '2027-02-01' }).brega - 10.335) < 1e-9 && window.__FBLOG.some(x => x[0] === 'set' && x[1] === 'log' && x[3].action === 'brega-share'); });
     // the reference price structure: every row adds up to its sale price, the calculator reproduces it, and the screen lists all markets
     out.bregaRefSums = await page.evaluate(() => { const S = window.BregaShare, R = S.REF, U = { L: 'لتر', cyl: 'اسطوانة', kg: 'كغ', m3: 'م³' }; let n = 0, bad = [];
-      for (const m of R.markets) for (const r of m.rows) { n++; const sum = (r[4] || 0) + (r[5] || 0) + (r[6] || 0) + r[7]; if (Math.abs(sum - r[8]) > 0.00015) bad.push(m.k + ':' + r[1] + ':sum');
+      for (const m of S.structAt(R.date).markets) for (const r of m.rows) { n++; const sum = (r[4] || 0) + (r[5] || 0) + (r[6] || 0) + r[7]; if (Math.abs(sum - r[8]) > 0.00015) bad.push(m.k + ':' + r[1] + ':sum');
         const f = S.FAM.find(x => x.k === r[1]); const s = S.split({ pn: f.ar, q: 1, u: U[r[3]], amount: r[8], ch: m.ch, date: R.date });
         if (!s.ok || Math.abs(s.brega - ((r[4] || 0) + (r[5] || 0))) > 0.00015 || Math.abs(s.river - (r[6] || 0)) > 0.00015 || Math.abs(s.noc - r[7]) > 0.00015) bad.push(m.k + ':' + r[1] + ':split'); }
       const B = R.bulletin; for (const r of B.rows) if (Math.abs(r[2] * B.rate / r[3] - r[4]) > 0.0006) bad.push('bulletin:' + r[0]);
       const p1 = S.refPrice('بنزين ممتاز', '1s'), p2 = S.refPrice('أسطوانة 15', '6d'), p3 = S.refPrice('زيت محركات', '2');
-      return bad.length ? bad.join(',') : n === 50 && p1.v === 0.14 && p1.u === 'لتر' && p2.v === 0.8949 && p2.u === 'اسطوانة' && p3 === null; });
+      return bad.length ? bad.join(',') : n === 58 && p1.v === 0.14 && p1.u === 'لتر' && p2.v === 0.8949 && p2.u === 'اسطوانة' && p3 === null; });
     await page.evaluate(() => { const d = document.getElementById('dlg'); if (d.open) d.close(); }); await page.click('#view [data-brega="ref"]'); await page.waitForTimeout(300);
-    out.bregaRefDlg = await page.evaluate(() => { const d = document.querySelector('#dlg .bs-ref'); if (!d) return false; const t = d.textContent; return d.querySelectorAll('table').length === 13 && /سوق 0/.test(t) && /سوق 7/.test(t) && /6\.5503/.test(t) && /969\.25/.test(t) && /190950/.test(t) && /0\.67/.test(t); });
+    out.bregaRefDlg = await page.evaluate(() => { const d = document.querySelector('#dlg .bs-ref'); if (!d) return false; const t = d.textContent; return d.querySelectorAll('table').length === 15 && /سوق 0/.test(t) && /سوق 7/.test(t) && /6\.5503/.test(t) && /969\.25/.test(t) && /190950/.test(t) && /0\.67/.test(t); });
+    // markets 5 and 9: priced from the bulletin, 0.0689 to Brega, no River share in dollars or dinars
+    out.bregaIntlMarkets = await page.evaluate(() => { const S = window.BregaShare, eq = (a, b) => Math.abs(a - b) < 1e-6, M = S.structAt('2026-12-22').markets, m5 = M.find(m => m.k === '5'), m9 = M.find(m => m.k === '9');
+      const a = S.split({ pn: 'وقود الديزل', q: 1000, u: 'لتر', amount: 5264.4, ch: 'intl', date: '2026-12-22' }), b = S.split({ pn: 'وقود الديزل', q: 1000, u: 'لتر', amount: 5264.4, ch: 'std', date: '2026-12-22' }), j = S.refPrice('وقود الطائرات', '5', '2026-12-22');
+      return m5.rows.length === 5 && m5.rows[0][8] === 4.8991 && eq(m5.rows[0][7], 4.8302) && m5.rows[1][8] === 1.023 && eq(m5.rows[4][8], 4.3887) && m9.rows.length === 3 && m9.rows[0][8] === 5.2644 && eq(m9.rows[2][7], 2.8829)
+        && eq(a.brega, 68.9) && a.river === 0 && eq(a.noc, 5195.5) && eq(b.river, 25) && j.v === 4.8991 && /سوق 9/.test(document.querySelector('#dlg .bs-ref').textContent); });
     // the product filter and the indicator cards
     const kAll = await page.evaluate(() => document.querySelector('#dlg .rf-kpis').textContent);
     await page.selectOption('#rf-fam', 'diesel'); await page.waitForTimeout(250);
     out.bregaRefFilter = await page.evaluate((kAll) => { const d = document.querySelector('#dlg .bs-ref'), k = d.querySelector('.rf-kpis').textContent, T = [...d.querySelectorAll('table')];
       const mk = T.filter(x => /هامش التخزين/.test(x.textContent)); const rows = mk.reduce((n, x) => n + x.querySelectorAll('tbody tr').length, 0);
       return /6\.5503/.test(kAll) && /0\.0889 – 0\.1500/.test(kAll) && /4\.8991/.test(kAll) && document.querySelectorAll('#dlg .rf-kpis > div').length === 6
-        && mk.length === 8 && rows === 9 && !/أسطوانة غاز 11/.test(mk.map(x => x.textContent).join('')) && /0\.0889 – 0\.1500/.test(k) && /0\.0511 – 0\.0611/.test(k) && /0\.0250/.test(k) && document.getElementById('rf-fam').value === 'diesel'; }, kAll);
+        && mk.length === 9 && rows === 11 && !/أسطوانة غاز 11/.test(mk.map(x => x.textContent).join('')) && /0\.0889 – 0\.1500/.test(k) && /0\.0511 – 0\.0611/.test(k) && /0\.0250/.test(k) && document.getElementById('rf-fam').value === 'diesel'; }, kAll);
     await page.screenshot({ path: '/tmp/f1.png' });
     await page.selectOption('#rf-fam', ''); await page.waitForTimeout(250);
     // editing the structure: a row that does not add up is refused; a valid change is saved with its effective date and leaves earlier days alone
