@@ -18,6 +18,11 @@
                 −2.243, cylinder 15 −1.743) and Brega keeps the rest: Brega = invoice value − River − quantity × n
    e.g. a litre of gasoline at 0.150 to another customer: 0.0689 Brega + 0.020 River + 0.0611 Corporation;
         to a private station at 0.140: 0.120 Brega + 0.020 River + 0 Corporation.
+   Checked against the General Accounts price structure sent by the finance directorate (letter of 2026-12-20, markets 0 to 7):
+   the base margin is its «هامش التخزين» (storage margin) and the extra Brega keeps on own-retail sales is its «هامش التوزيع»
+   (distribution margin: gasoline/diesel 0.0511 to contracted stations at 0.140 and 0.0611 on direct sales at 0.150; domestic
+   kerosene 0.0385 / 0.0484 with a Corporation share of −0.0473; cylinders 0.8551 / 1.1051). Market 0 (the company's own use)
+   carries no margin and no River share: the price is the Corporation's share only.
    Products the report does not give a rule for (lubricants, battery water, gas equipment) are left out.
    The liquid-fuel base margin (0.0689) is effective-dated and editable (margin/prices, field «brega»):
      brega: [{from:'YYYY-MM-DD', mode:'L'|'pct', v:number, by, at, why}]   L: v LYD per litre · pct: v % of the invoice
@@ -38,10 +43,9 @@ const FAM=[
  {k:'gas',ar:'بنزين',en:'Gasoline',re:/بنزين|gasoline|petrol/i,b:'L',m:0.0689,r:0.02,n:0},
  {k:'diesel',ar:'ديزل',en:'Diesel',re:/ديزل|سولار|diesel|gas ?oil|سفن|marine|mgo/i,b:'L',m:0.0689,r:0.025,n:-0.005},
  {k:'hfo',ar:'الزيت الثقيل',en:'Heavy fuel oil',re:/ثقيل|مازوت|زيت وقود|fuel oil|hfo/i,b:'L',m:0.0689,r:0,n:null},
- {k:'kero',ar:'كيروسين منزلي',en:'Domestic kerosene',re:/كيروسين|كاز|kerosene/i,b:'L',m:0.0689,r:0.02,n:null},
+ {k:'kero',ar:'كيروسين منزلي',en:'Domestic kerosene',re:/كيروسين|كاز|kerosene/i,b:'L',m:0.0689,r:0.02,n:-0.0473},
  {k:'lpg',ar:'غاز مسال سائب',en:'Bulk LPG',re:/غاز|مسال|lpg/i,b:'kg',m:0.1892,r:0,n:null}];
 const OWN=/محطات خاصة|محطة خاصة|محطات الخاصة|private station|مبيعات مباشر|بيع مباشر|direct sale|مراكز الغاز|مركز غاز|موزعي الغاز|موزع غاز|gas cent|gas distributor/i;
-const CHANNELS=[['std','زبون عادي / شركة توزيع / جهة ممولة','Other customer / distribution company / state-funded'],['own','محطة خاصة / مبيعات مباشرة / مراكز وموزعو الغاز','Private station / direct sale / gas centres and distributors']];
 const r6=v=>Math.round(v*1e6)/1e6;
 const toNum=v=>{if(v==null)return null;const s=String(v).trim().replace(/[٠-٩]/g,d=>'٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/[,\s٬]/g,'').replace('٫','.');if(s==='')return null;const n=Number(s);return isFinite(n)?n:null};
 
@@ -56,7 +60,7 @@ function current(){return ruleAt('9999-12-31')}
 function family(pn){const s=String(pn||'');return FAM.find(f=>f.re.test(s))||null}
 const isJet=pn=>{const f=family(pn);return !!f&&f.k==='jet'};
 /* the customer channel from a category key, a customer name or a category label */
-function channelOf(c){if(!c)return 'std';if(c==='own'||c==='std')return c;const s=String(c);if(OWN.test(s))return 'own';if(s==='station')return 'own';
+function channelOf(c){if(!c)return 'std';if(c==='own'||c==='std'||c==='self')return c;const s=String(c);if(OWN.test(s))return 'own';if(s==='station')return 'own';
   try{if(window.custCat&&window.custCat(s)==='station')return 'own'}catch(e){}return 'std'}
 
 /* litres from a quantity in its own unit (litre, m³, tonne); null when the unit is not a volume or mass of fuel */
@@ -79,6 +83,8 @@ function split(x){x=x||{};const rule=ruleAt(x.date);const amount=x.amount==null|
   if(!f||f.none)return {ok:false,why:tr('لا توجد قاعدة لهذا المنتج في تقرير المحروقات','No rule for this product in the fuel report'),rule,amount};
   const q=basisQty(f,x);
   if(q==null)return {ok:false,why:f.b==='L'?tr('الكمية ليست باللتر أو المتر المكعب أو الطن','Quantity is not in litres, m³ or tonnes'):f.b==='cyl'?tr('الكمية ليست بعدد الأسطوانات أو الكيلوغرام','Quantity is not in cylinders or kg'):tr('الكمية ليست بالكيلوغرام أو الطن','Quantity is not in kg or tonnes'),rule,amount};
+  /* market 0, the company's own use: no margin and no River share, the whole value is the Corporation's */
+  if(ch==='self')return {ok:true,qty:q,basis:f.b,fam:f.k,litres:f.b==='L'?q:null,amount,brega:0,river:0,noc:amount,rule,channel:ch,over:false};
   const river=x.fx?0:q*f.r;let brega;
   if(f.b==='L'&&rule.mode==='pct'){if(amount==null)return {ok:false,why:tr('قيمة الفاتورة غير معروفة','Invoice value unknown'),rule};brega=amount*rule.v/100}
   else{const m=f.b==='L'?rule.v:f.m;brega=q*m;if(ch==='own'&&f.n!=null&&amount!=null&&!x.fx)brega=amount-river-q*f.n}
@@ -93,8 +99,50 @@ function total(lines){const T={brega:0,river:0,noc:0,amount:0,litres:0,n:0,miss:
 
 function label(r){r=r||current();return r.mode==='L'?tr(`${r.v} د.ل لكل لتر`,`${r.v} LYD per litre`):tr(`${r.v}% من قيمة الفاتورة`,`${r.v}% of the invoice value`)}
 
+/* ---------- the reference price structure (General Accounts, prices section; finance letter of 2026-12-20) ----------
+   rows: [product code, family, packaging code, unit, storage margin, distribution margin, River, Corporation, sale price] */
+const REF={date:'2026-12-20',src:['مراسلة مدير عام الشؤون المالية بتاريخ 2026/12/20: جداول قسم الأسعار بإدارة الحسابات العامة','Letter of the General Director of Finance, 2026-12-20: tables of the prices section, General Accounts'],
+ codes:{'33500':['بنزين ممتاز','Premium gasoline'],'44347':['وقود الديزل','Diesel'],'44348':['وقود الديزل الثقيل','Heavy diesel'],'37422':['كيروسين منزلي','Domestic kerosene'],'16291':['الغاز','LPG'],'55590':['زيت ثقيل','Heavy fuel oil'],'26401':['كيروسين جيت','Jet kerosene']},
+ markets:[
+  {k:'1g',n:1,ch:'own',ar:'سوق 1 · النظام التشاركي: موزعو ومراكز الغاز',en:'Market 1 · partnership: gas distributors and centres',rows:[['16291','cyl11','87','cyl',2.3879,0.8551,0.25,-2.243,1.25],['16291','cyl15','88','cyl',2.3879,0.8551,0.25,-1.743,1.75]]},
+  {k:'1s',n:1,ch:'own',ar:'سوق 1 · النظام التشاركي: محطات الوقود المتعاقد معها',en:'Market 1 · partnership: contracted fuel stations',rows:[['33500','gas','01','L',0.0689,0.0511,0.02,0,0.14],['44347','diesel','01','L',0.0689,0.0511,0.025,-0.005,0.14],['37422','kero','01','L',0.0689,0.0385,0.02,-0.0474,0.08]]},
+  {k:'2',n:2,ch:'std',ar:'سوق 2 · القطاع العام',en:'Market 2 · public sector',rows:[['16291','cyl11','87','cyl',2.3879,null,0.25,-1.1379,1.5],['16291','cyl15','88','cyl',2.3879,null,0.25,-0.6379,2],['16291','lpg','02','kg',0.1892,null,null,-0.1227,0.0665],['33500','gas','01','L',0.0689,null,0.02,0.0611,0.15],['44347','diesel','01','L',0.0689,null,0.025,0.0561,0.15],['37422','kero','01','L',0.0689,null,0.02,0.0011,0.09]]},
+  {k:'3',n:3,ch:'std',ar:'سوق 3 · شركات النفط',en:'Market 3 · oil companies',rows:[['16291','cyl11','87','cyl',2.3879,null,0.25,-1.1379,1.5],['16291','cyl15','88','cyl',2.3879,null,0.25,-0.6379,2],['16291','lpg','02','kg',0.1892,null,null,-0.1227,0.0665],['33500','gas','01','L',0.0689,null,0.02,0.0611,0.15],['44347','diesel','01','L',0.0689,null,0.025,0.0561,0.15],['37422','kero','01','L',0.0689,null,0.02,0.0011,0.09]]},
+  {k:'4',n:4,ch:'own',ar:'سوق 4 · البيع المباشر',en:'Market 4 · direct sale',rows:[['16291','cyl11','87','cyl',2.3879,1.1051,0.25,-2.243,1.5],['16291','cyl15','88','cyl',2.3879,1.1051,0.25,-1.743,2],['33500','gas','01','L',0.0689,0.0611,0.02,0,0.15],['44347','diesel','01','L',0.0689,0.0611,0.025,-0.005,0.15],['37422','kero','01','L',0.0689,0.0484,0.02,-0.0473,0.09]]},
+  {k:'6d',n:6,ch:'std',ar:'سوق 6 · مستهلكون آخرون: شركات التوزيع',en:'Market 6 · other consumers: distribution companies',rows:[['16291','cyl11','87','cyl',2.3879,null,0.25,-2.243,0.3949],['16291','cyl15','88','cyl',2.3879,null,0.25,-1.743,0.8949],['33500','gas','01','L',0.0689,null,0.02,0,0.0889],['44347','diesel','01','L',0.0689,null,0.025,-0.005,0.0889],['37422','kero','01','L',0.0689,null,0.02,-0.0473,0.0416]]},
+  {k:'6o',n:6,ch:'std',ar:'سوق 6 · مستهلكون آخرون: باقي الزبائن',en:'Market 6 · other consumers: other customers',rows:[['16291','cyl11','87','cyl',2.3879,null,0.25,-1.1379,1.5],['16291','cyl15','88','cyl',2.3879,null,0.25,-0.6379,2],['16291','lpg','02','kg',0.1892,null,null,-0.1227,0.0665],['33500','gas','01','L',0.0689,null,0.02,0.0611,0.15],['44347','diesel','01','L',0.0689,null,0.025,0.0561,0.15],['55590','hfo','01','L',0.0689,null,null,-0.0329,0.036],
+    ['37422','kero','01','L',0.0689,null,0.02,0.9911,1.08,['كيروسين منزلي محلي','Domestic kerosene, local']],['37422','kero','01','L',0.0689,null,0.02,1.9111,2,['كيروسين منزلي لغرض التصدير','Domestic kerosene, for export']],['37422','kero','01','L',0.0689,null,0.02,0.0011,0.09,['كيروسين منزلي للمخابز','Domestic kerosene, bakeries']]]},
+  {k:'7',n:7,ch:'std',ar:'سوق 7 · الشركة العامة للكهرباء',en:'Market 7 · General Electricity Company',rows:[['16291','cyl11','87','cyl',2.3879,null,0.25,-1.1379,1.5],['16291','cyl15','88','cyl',2.3879,null,0.25,-0.6379,2],['16291','lpg','02','kg',0.1892,null,null,-0.1227,0.0665],['33500','gas','01','L',0.0689,null,0.02,0.0611,0.15],['44347','diesel','01','L',0.0689,null,0.025,0.0561,0.15],['44347','diesel','10','m3',68.9,null,25,56.1,150],['55590','hfo','01','L',0.0689,null,null,-0.0329,0.036],['55590','hfo','10','m3',68.9,null,null,-32.9,36],['37422','kero','01','L',0.0689,null,0.02,0.0011,0.09]]},
+  {k:'0',n:0,ch:'self',ar:'سوق 0 · استعمال خاص',en:'Market 0 · own use',rows:[['16291','cyl11','87','cyl',null,null,null,0,0],['16291','cyl15','88','cyl',null,null,null,0,0],['33500','gas','01','L',null,null,null,0.0611,0.0611],['44347','diesel','01','L',null,null,null,0.0561,0.0561],['37422','kero','01','L',null,null,null,0.0011,0.0011]]}],
+ /* weekly bulletin of aviation and bunker prices (General Accounts, 2026-12-19): Mediterranean prices in USD per tonne × the
+    Central Bank rate ÷ litres per tonne; applies to market 9 (ships), heavy diesel market 6 and jet kerosene market 5 */
+ bulletin:{from:'2026-12-21',to:'2026-12-27',basis:['متوسط النشرة اليومية العالمية 14 إلى 18/12/2026','Average of the daily world bulletin, 14 to 18 Dec 2026'],rate:6.5503,
+  rows:[['44347',['وقود الديزل الخفيف','Light diesel'],969.25,1206,5.2644],['44348',['وقود الديزل الثقيل','Heavy diesel'],624.70,1360,3.0088],['55590',['وقود الزيت الثقيل','Heavy fuel oil'],493.00,1094,2.9518],['26401',['كيروسين جيت','Jet kerosene'],950.60,1271,4.8991]],
+  airport:[[['السعر التشجيعي: الشركات الوطنية للطائرات المملوكة والمؤجرة (الركاب)','Incentive price: national airlines, owned and leased aircraft (passengers)'],1.023,'LYD'],[['السعر العادي 25%: جهاز الإسعاف الطائر','Normal price 25%: Air Ambulance'],1.225,'LYD'],[['السعر العادي 90%: الشركات الوطنية للطائرات (شحن)','Normal price 90%: national airlines (cargo)'],4.389,'LYD'],[['السعر العادي 90% بالدولار: الشركات العالمية','Normal price 90% in dollars: international airlines'],0.67,'USD']],
+  notes:[['تطبق على مبيعات قطاع السفن (سوق 9)، والديزل الثقيل لسوق 6، وكيروسين Jet لسوق 5 (مراسلة مدير إدارة الحسابات العامة، إشاري 2026/139 بتاريخ 2026/12/19).','Applies to ship sales (market 9), heavy diesel for market 6 and jet kerosene for market 5 (General Accounts letter ref. 2026/139 of 2026-12-19).'],['يضاف 14 دولارًا للطن للزبائن المتعاملين بالعملة الأجنبية.','14 dollars per tonne are added for customers dealing in foreign currency.'],['يطبق 50% من السعر على الشركة الوطنية العامة للنقل البحري فقط (حساب 190950).','50% of the price applies to the General National Maritime Transport Company only (account 190950).'],['الشركات الوطنية لنقل الركاب تُعامل بالسعر المدعوم 150 درهمًا بقرار رقم 642 لسنة 2021.','National passenger carriers are charged the subsidised 150 dirhams, decision 642 of 2021.'],['سعر السوق الخارجي غير ثابت: يُحدد أسبوعيًا من نشرة Platts وسعر صرف مصرف ليبيا المركزي.','The external-market price is not fixed: set weekly from Platts and the Central Bank of Libya rate.']]}};
+const UNIT_LBL={L:['لتر','litre'],cyl:['أسطوانة','cylinder'],kg:['كيلو جرام','kg'],m3:['1000 لتر','1000 litres']};
+const famName=k=>{const f=FAM.find(x=>x.k===k);return f?tr(f.ar,f.en):k};
+function market(k){return REF.markets.find(m=>m.k===k)||REF.markets.find(m=>m.k==='6o')}
+/* the official sale price of a product in a market: {v, u} or null */
+function refPrice(pn,mk){const f=family(pn);if(!f||f.none)return null;const m=market(mk);const r=m.rows.find(x=>x[1]===f.k&&x[3]!=='m3');if(!r)return null;return {v:r[8],u:r[3]==='L'?'لتر':r[3]==='cyl'?'اسطوانة':'كغ'}}
+function refDlg(){const n4=v=>v==null?'—':(+v).toFixed(4);const B=REF.bulletin;
+  const tbl=m=>`<h4 style="margin:14px 0 6px">${esc(tr(m.ar,m.en))}</h4><div class="tablewrap" style="max-height:none;min-height:0"><table class="sm-tbl pm-tbl"><thead><tr><th>${esc(tr('المنتج','Product'))}</th><th>${esc(tr('رمز المنتج','Code'))}</th><th>${esc(tr('التعبئة','Packaging'))}</th><th class="n">${esc(tr('هامش التخزين','Storage margin'))}</th><th class="n">${esc(tr('هامش التوزيع','Distribution margin'))}</th><th class="n">${esc(tr('النهر الصناعي','River'))}</th><th class="n">${esc(tr('المؤسسة الوطنية','Corporation'))}</th><th class="n">${esc(tr('سعر البيع د.ل','Sale price LYD'))}</th></tr></thead>
+    <tbody>${m.rows.map(r=>`<tr><td class="t-strong">${esc(r[9]?tr(r[9][0],r[9][1]):famName(r[1]))}</td><td class="num">${esc(r[0])}</td><td>${esc(tr(UNIT_LBL[r[3]][0],UNIT_LBL[r[3]][1]))} <small class="muted num">${esc(r[2])}</small></td><td class="n">${n4(r[4])}</td><td class="n">${n4(r[5])}</td><td class="n">${n4(r[6])}</td><td class="n ${r[7]<0?'pm-neg':''}">${n4(r[7])}</td><td class="n"><b>${n4(r[8])}</b></td></tr>`).join('')}</tbody></table></div>`;
+  modal(tr('هيكل الأسعار المرجعي','Reference price structure'),`<div class="bs-ref">
+   <p class="sm-note" style="margin:0 0 6px;line-height:1.8">${esc(tr(REF.src[0],REF.src[1]))}. ${esc(tr('المنتجات بضاعة أمانة من المؤسسة الوطنية للنفط، فحصة المؤسسة هي سعر التوريد. سعر البيع = هامش التخزين + هامش التوزيع + النهر الصناعي + المؤسسة الوطنية، وهامشا التخزين والتوزيع للبريقة.','Products are held on consignment from the National Oil Corporation, so its share is the supply price. Sale price = storage margin + distribution margin + River + Corporation; the storage and distribution margins are Brega’s.'))}</p>
+   ${REF.markets.map(tbl).join('')}
+   <h4 style="margin:18px 0 6px">${esc(tr(`نشرة أسعار وقود الطيران وتزويد السفن · ${B.from} إلى ${B.to}`,`Aviation and bunker price bulletin · ${B.from} to ${B.to}`))}</h4>
+   <p class="sm-note" style="margin:0 0 6px">${esc(tr(B.basis[0],B.basis[1]))} · ${esc(tr('متوسط سعر الصرف','average exchange rate'))} <b class="num">${B.rate}</b> ${esc(tr('دينار للدولار','LYD per USD'))}</p>
+   <div class="tablewrap" style="max-height:none;min-height:0"><table class="sm-tbl pm-tbl"><thead><tr><th>${esc(tr('المنتج','Product'))}</th><th>${esc(tr('رمز المنتج','Code'))}</th><th class="n">${esc(tr('دولار للطن','USD per tonne'))}</th><th class="n">${esc(tr('لتر في الطن','Litres per tonne'))}</th><th class="n">${esc(tr('دينار للتر','LYD per litre'))}</th></tr></thead>
+    <tbody>${B.rows.map(r=>`<tr><td class="t-strong">${esc(tr(r[1][0],r[1][1]))}</td><td class="num">${esc(r[0])}</td><td class="n">${r[2].toFixed(2)}</td><td class="n">${r[3]}</td><td class="n"><b>${r[4].toFixed(4)}</b></td></tr>`).join('')}</tbody></table></div>
+   <h4 style="margin:14px 0 6px">${esc(tr('أسعار كيروسين جيت بمستودعات المطارات (للتر)','Jet kerosene prices at airport depots (per litre)'))}</h4>
+   <div class="tablewrap" style="max-height:none;min-height:0"><table class="sm-tbl pm-tbl"><tbody>${B.airport.map(a=>`<tr><td>${esc(tr(a[0][0],a[0][1]))}</td><td class="n"><b>${a[1]}</b> ${esc(a[2]==='USD'?tr('دولار','USD'):tr('د.ل','LYD'))}</td></tr>`).join('')}</tbody></table></div>
+   <ul class="pm-def" style="margin-top:10px">${B.notes.map(x=>`<li>${esc(tr(x[0],x[1]))}</li>`).join('')}</ul>
+   <p class="sm-note" style="margin:10px 0 0">${esc(tr('النشرة أسبوعية: هذه أرقام الأسبوع المذكور أعلاه، وتُحدَّث عند وصول نشرة جديدة.','The bulletin is weekly: these are the figures of the week above, updated when a new bulletin arrives.'))}</p></div>`,
+   `<button type="button" class="btn" data-brega="calc">${esc(tr('حاسبة حصص الفاتورة','Invoice shares calculator'))}</button><button type="button" class="btn" data-brega="ref-print">${esc(tr('طباعة','Print'))}</button><button type="button" class="btn primary" data-act="close-dlg">${esc(tr('إغلاق','Close'))}</button>`)}
+
 /* ---------- the invoice calculator ---------- */
-const ST={lines:[{pn:'',q:'',u:'لتر',price:'',amt:''}],date:'',ch:'std',fx:false};
+const ST={lines:[{pn:'',q:'',u:'لتر',price:'',amt:''}],date:'',mk:'6o',fx:false};
 const UNITS=[['لتر','لتر','litre'],['م³','متر مكعب','m³'],['طن','طن','tonne'],['اسطوانة','أسطوانة','cylinder'],['كغ','كيلوغرام','kg']];
 const q2=v=>v==null||isNaN(v)?'—':(Math.round(v*100)/100).toLocaleString(EN()?'en':'ar-LY',{minimumFractionDigits:2,maximumFractionDigits:2});
 const q3=v=>v==null||isNaN(v)?'—':(Math.round(v*1000)/1000).toLocaleString(EN()?'en':'ar-LY',{maximumFractionDigits:3});
@@ -102,7 +150,7 @@ const BAS={L:['لتر','litres'],cyl:['أسطوانة','cylinders'],kg:['كغ','
 function prodList(){try{const P=window.__pm&&window.__pm.PM;const list=(P&&P.cfg&&P.cfg.products)||[];return list.map(x=>({pn:x.pn||x.p,p:x.p,u:x.u||''}))}catch(e){return []}}
 function priceFor(pn){try{const P=window.__pm;if(!P)return null;const x=(P.PM.cfg.products||[]).find(y=>(y.pn||y.p)===pn);if(!x)return null;const e=P.priceAt(x.p,ST.date||new Date().toISOString().slice(0,10));return e&&e.loc!=null?{v:+e.loc,u:x.u==='م³'||!x.u?'م³':x.u}:null}catch(e){return null}}
 function lineOf(l){const q=toNum(l.q),pr=toNum(l.price),am=toNum(l.amt);const amount=am!=null?am:(q!=null&&pr!=null?q*pr:null);
-  return {pn:l.pn,date:ST.date||new Date().toISOString().slice(0,10),q,u:l.u,amount,fx:!!ST.fx,ch:ST.ch}}
+  return {pn:l.pn,date:ST.date||new Date().toISOString().slice(0,10),q,u:l.u,amount,fx:!!ST.fx,ch:market(ST.mk).ch}}
 function calcBody(){const r=ruleAt(ST.date||undefined);const names=prodList().map(x=>x.pn).concat(FAM.filter(f=>!f.none).map(f=>tr(f.ar,f.en)));
   const rows=ST.lines.map((l,i)=>`<tr data-bs-row="${i}">
     <td><input type="text" list="bs-prods" data-bs-k="pn" value="${esc(l.pn)}" placeholder="${esc(tr('بنزين، ديزل، أسطوانة 11…','Gasoline, diesel, cylinder 11…'))}" aria-label="${esc(tr('المنتج','Product'))}"></td>
@@ -116,7 +164,7 @@ function calcBody(){const r=ruleAt(ST.date||undefined);const names=prodList().ma
      `Per the fuel report: Brega gets ${label(r)} of liquid fuel (2.3879 LYD per cylinder, 0.1892 LYD per kg of bulk LPG), the Great Man-Made River 0.02 per litre of gasoline and domestic kerosene, 0.025 per litre of diesel and 0.25 per cylinder, and the National Oil Corporation the rest. On private stations, direct sales and gas centres the Corporation keeps its distribution-company share and Brega the rest.`))}</p>
    <div style="display:flex;flex-wrap:wrap;gap:10px 18px;align-items:center;margin:0 0 8px">
     <label class="bs-date">${esc(tr('تاريخ الفاتورة','Invoice date'))} <input type="date" id="bs-date" value="${esc(ST.date)}"></label>
-    <label class="bs-date">${esc(tr('نوع الزبون','Customer type'))} <select id="bs-ch">${CHANNELS.map(c=>`<option value="${c[0]}" ${ST.ch===c[0]?'selected':''}>${esc(tr(c[1],c[2]))}</option>`).join('')}</select></label>
+    <label class="bs-date">${esc(tr('السوق','Market'))} <select id="bs-mk">${REF.markets.map(m=>`<option value="${m.k}" ${ST.mk===m.k?'selected':''}>${esc(tr(m.ar,m.en))}</option>`).join('')}</select></label>
     <label class="bs-date"><input type="checkbox" id="bs-fx" ${ST.fx?'checked':''} style="width:auto;height:auto"> ${esc(tr('بيع بالعملة الأجنبية (اكتب القيمة محوّلة إلى الدينار)','Foreign-currency sale (enter the value converted to LYD)'))}</label></div>
    <datalist id="bs-prods">${[...new Set(names)].map(n=>`<option value="${esc(n)}">`).join('')}</datalist>
    <div class="tablewrap" style="max-height:none;min-height:0"><table class="sm-tbl bs-tbl"><thead><tr><th>${esc(tr('المنتج','Product'))}</th><th>${esc(tr('الكمية','Quantity'))}</th><th>${esc(tr('الوحدة','Unit'))}</th><th>${esc(tr('سعر الوحدة د.ل','Unit price LYD'))}</th><th>${esc(tr('أو قيمة السطر د.ل','or line value LYD'))}</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>
@@ -135,7 +183,7 @@ function refreshOut(){const el=document.getElementById('bs-out');if(el)el.innerH
 function canEdit(){try{return !!(window.__pm&&window.__pm.PM.canEdit)}catch(e){return false}}
 function openCalc(){if(typeof modal!=='function')return;ST.date=ST.date||new Date().toISOString().slice(0,10);
   modal(tr('حصص البريقة والنهر والمؤسسة في الفاتورة','Brega, River and Corporation shares of an invoice'),calcBody(),
-    `${canEdit()?`<button type="button" class="btn ghost" data-brega="rule">${esc(tr('تعديل القاعدة','Edit the rule'))}</button>`:''}<button type="button" class="btn" data-brega="copy">${esc(tr('نسخ النتيجة','Copy result'))}</button><button type="button" class="btn primary" data-act="close-dlg">${esc(tr('إغلاق','Close'))}</button>`);
+    `<button type="button" class="btn ghost" data-brega="ref">${esc(tr('هيكل الأسعار المرجعي','Reference price structure'))}</button>${canEdit()?`<button type="button" class="btn ghost" data-brega="rule">${esc(tr('تعديل القاعدة','Edit the rule'))}</button>`:''}<button type="button" class="btn" data-brega="copy">${esc(tr('نسخ النتيجة','Copy result'))}</button><button type="button" class="btn primary" data-act="close-dlg">${esc(tr('إغلاق','Close'))}</button>`);
   refreshOut()}
 function ruleDlg(){const r=current();const H=rules().slice().reverse();
   modal(tr('قاعدة حصة البريقة','Brega share rule'),`<div class="pm-set" style="flex-wrap:wrap">
@@ -158,7 +206,8 @@ async function saveRule(btn){const msg=document.getElementById('bs-msg');const m
   try{await P.saveBrega({from,mode,v:+v,why});if(typeof dlg!=='undefined'&&dlg.open)dlg.close();if(typeof render==='function')render();if(typeof toast==='function')toast(tr('حُفظت قاعدة حصة البريقة','Brega share rule saved'))}
   catch(err){btn.disabled=false;bad(err&&err.code==='permission-denied'?tr('لا تملك صلاحية الحفظ','You are not allowed to save'):tr('تعذّر الحفظ: ','Could not save: ')+((err&&err.message)||''))}}
 
-(function(){const st=document.createElement('style');st.textContent=`
+(function(){const st=document.createElement('style');st.textContent=`@media print{body:has(#dlg[open] .bs-ref)>*:not(#dlg){display:none!important}#dlg[open]:has(.bs-ref){position:static;width:auto;max-width:none;max-height:none;height:auto;border:0;box-shadow:none;overflow:visible}#dlg[open]:has(.bs-ref) .tablewrap{overflow:visible}#dlg[open]:has(.bs-ref) button{display:none!important}.bs-ref h4,.bs-ref tr{break-inside:avoid;break-after:auto}}
+
 .bs-tbl input,.bs-tbl select,.bs-date input{height:32px;border:1px solid var(--line);border-radius:7px;background:var(--surface);color:var(--ink);font:inherit;padding-inline:6px;min-width:0;width:100%}
 .bs-tbl input[type=number]{width:110px;text-align:end;font-variant-numeric:tabular-nums}.bs-tbl td{vertical-align:middle}
 .bs-date{display:inline-flex;gap:8px;align-items:center;font-size:12.5px;color:var(--muted);margin:0 0 8px}.bs-date input{width:auto}
@@ -170,15 +219,17 @@ document.addEventListener('click',e=>{const a=e.target.closest&&e.target.closest
   if(act==='add'){ST.lines.push({pn:'',q:'',u:'لتر',price:'',amt:''});openCalc();return}
   if(act==='del'){const i=+a.dataset.i;if(ST.lines.length>1)ST.lines.splice(i,1);openCalc();return}
   if(act==='rule'){ruleDlg();return}
+  if(act==='ref'){refDlg();return}
+  if(act==='ref-print'){try{window.print()}catch(e2){}return}
   if(act==='save-rule'){saveRule(a);return}
   if(act==='copy'){const ls=ST.lines.map(lineOf),T=total(ls);const t=tr(`حصة شركة البريقة: ${q2(T.brega)} د.ل\nحصة النهر الصناعي: ${q2(T.river)} د.ل\nحصة المؤسسة الوطنية للنفط: ${q2(T.noc)} د.ل\nقيمة الفاتورة: ${q2(T.amount)} د.ل`,
     `Brega share: ${q2(T.brega)} LYD\nGreat Man-Made River share: ${q2(T.river)} LYD\nNational Oil Corporation share: ${q2(T.noc)} LYD\nInvoice value: ${q2(T.amount)} LYD`);
     try{navigator.clipboard.writeText(t).then(()=>{if(typeof toast==='function')toast(tr('نُسخت النتيجة','Copied'))})}catch(e2){}return}});
-const onEdit=e=>{const el=e.target;if(!el.closest)return;if(el.id==='bs-date'){ST.date=el.value;refreshOut();return}if(el.id==='bs-ch'){ST.ch=el.value;refreshOut();return}if(el.id==='bs-fx'){ST.fx=el.checked;refreshOut();return}
+const onEdit=e=>{const el=e.target;if(!el.closest)return;if(el.id==='bs-date'){ST.date=el.value;refreshOut();return}if(el.id==='bs-mk'){ST.mk=el.value;refreshOut();return}if(el.id==='bs-fx'){ST.fx=el.checked;refreshOut();return}
   const k=el.dataset&&el.dataset.bsK;if(!k)return;const tr0=el.closest('[data-bs-row]');if(!tr0)return;const l=ST.lines[+tr0.dataset.bsRow];if(!l)return;l[k]=el.value;
-  if(k==='pn'&&e.type==='change'&&!l.price){const p=priceFor(l.pn);if(p){const row=tr0.querySelector('[data-bs-k="price"]'),us=tr0.querySelector('[data-bs-k="u"]');if(p.u==='م³'){l.u='م³';if(us)us.value='م³'}l.price=String(p.v);if(row)row.value=l.price}}
+  if(k==='pn'&&e.type==='change'&&!l.price){const p=refPrice(l.pn,ST.mk)||priceFor(l.pn);if(p){if(p.u!=='م³'){l.u=p.u;const us0=tr0.querySelector('[data-bs-k="u"]');if(us0)us0.value=p.u}const row=tr0.querySelector('[data-bs-k="price"]'),us=tr0.querySelector('[data-bs-k="u"]');if(p.u==='م³'){l.u='م³';if(us)us.value='م³'}l.price=String(p.v);if(row)row.value=l.price}}
   refreshOut()};
 document.addEventListener('input',onEdit);document.addEventListener('change',onEdit);
 
-window.BregaShare={DEFAULT,FAM,setRules,rules,ruleAt,current,family,isJet,channelOf,litresOf,split,total,label,openCalc,_st:ST};
+window.BregaShare={DEFAULT,FAM,REF,refPrice,openRef:refDlg,setRules,rules,ruleAt,current,family,isJet,channelOf,litresOf,split,total,label,openCalc,_st:ST};
 })();
