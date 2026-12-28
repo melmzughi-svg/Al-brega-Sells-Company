@@ -19,7 +19,7 @@ const EN=()=>{if(window.I18N&&I18N.lang)return I18N.lang==='en';try{return local
 const tr=(ar,en)=>EN()&&en?en:ar;
 const UNIT='ca',COL='margin',DOC='prices',VIEW='margin';
 const PM={loaded:false,loading:null,err:'',cfg:null,canEdit:false,edit:false,pendingPrices:null,pendingSales:null,local:null};
-const DEF=()=>({products:[],rates:[],cur:'USD',target:15,min:5,foreign:[],brega:[]});
+const DEF=()=>({products:[],rates:[],cur:'USD',target:15,min:5,foreign:[],brega:[],ref:[],bul:[]});
 const CURS=[['USD','دولار أمريكي','US dollar'],['EUR','يورو','Euro'],['GBP','جنيه إسترليني','Pound sterling'],['TND','دينار تونسي','Tunisian dinar'],['EGP','جنيه مصري','Egyptian pound']];
 
 /* ---------- styles (on top of the .sm-* classes of sms055.js) ---------- */
@@ -95,15 +95,15 @@ async function load(force){if(PM.loading&&!force)return PM.loading;
     try{const d=await FS.collection(COL).doc(DOC).get();PM.cfg=Object.assign(DEF(),d.exists?d.data():{});PM.err=''}
     catch(e){PM.err=e&&e.code==='permission-denied'?'denied':(e&&e.message)||'error';PM.cfg=DEF()}
     if(PM.err==='denied'&&window.__denyPrep)await window.__denyPrep();
-    ['products','rates','foreign','brega'].forEach(k=>{if(!Array.isArray(PM.cfg[k]))PM.cfg[k]=[]});
-    if(window.BregaShare)BregaShare.setRules(PM.cfg.brega);
+    ['products','rates','foreign','brega','ref','bul'].forEach(k=>{if(!Array.isArray(PM.cfg[k]))PM.cfg[k]=[]});
+    if(window.BregaShare){BregaShare.setRules(PM.cfg.brega);BregaShare.setRef(PM.cfg.ref,PM.cfg.bul)}
     PM.loaded=true;
     try{const u=await recMyUnit();const m=me();PM.canEdit=m.role==='admin'||(!!S.canWrite&&m.role!=='viewer'&&(u===UNIT||u==='gm'))}catch(e){PM.canEdit=false}
   })();return PM.loading}
 async function saveCfg(cfg,action,summary){const FS=window.__fs(),m=me();
   const doc={products:cfg.products.slice(0,400),rates:cfg.rates.slice(-400),cur:String(cfg.cur||'USD').slice(0,8),target:+cfg.target||0,min:+cfg.min||0,
-    foreign:cfg.foreign.map(String).slice(0,5000),brega:(Array.isArray(cfg.brega)?cfg.brega:[]).slice(-100),updatedBy:m.email,by:String(m.name||m.email||'').slice(0,120),at:new Date().toISOString()};
-  await FS.collection(COL).doc(DOC).set(doc);PM.cfg=Object.assign(DEF(),doc);if(window.BregaShare)BregaShare.setRules(PM.cfg.brega);
+    foreign:cfg.foreign.map(String).slice(0,5000),brega:(Array.isArray(cfg.brega)?cfg.brega:[]).slice(-100),ref:(Array.isArray(cfg.ref)?cfg.ref:[]).slice(-60),bul:(Array.isArray(cfg.bul)?cfg.bul:[]).slice(-400),updatedBy:m.email,by:String(m.name||m.email||'').slice(0,120),at:new Date().toISOString()};
+  await FS.collection(COL).doc(DOC).set(doc);PM.cfg=Object.assign(DEF(),doc);if(window.BregaShare){BregaShare.setRules(PM.cfg.brega);BregaShare.setRef(PM.cfg.ref,PM.cfg.bul)}
   try{await FS.collection('log').add({at:firebase.firestore.FieldValue.serverTimestamp(),ts:new Date().toISOString(),user:m.email,name:m.name||'',action,col:COL,id:DOC,summary:String(summary).slice(0,1500)})}catch(e){}}
 
 /* Brega's share of each local invoice (brega-share.js): a new effective-dated rule; the history stays */
@@ -111,6 +111,12 @@ async function saveBrega(r){const m=me(),cfg=JSON.parse(JSON.stringify(PM.cfg));
   const list=(cfg.brega||[]).filter(x=>x.from!==r.from);list.push({from:r.from,mode:r.mode==='pct'?'pct':'L',v:+r.v,by:String(m.name||m.email||'').slice(0,120),at:new Date().toISOString(),why:String(r.why||'').slice(0,300)});
   cfg.brega=list.sort((a,b)=>String(a.from).localeCompare(String(b.from)));
   await saveCfg(cfg,'brega-share',`حصة البريقة من ${r.from}: ${old?BregaShare.label(old):'—'} ← ${r.mode==='pct'?r.v+'% من قيمة الفاتورة':r.v+' د.ل/لتر'} · ${r.why||''}`)}
+
+/* the reference price structure ('ref') and the weekly aviation and bunker bulletin ('bul'): a new effective-dated entry; the history stays */
+async function saveRef(kind,e){const m=me(),cfg=JSON.parse(JSON.stringify(PM.cfg)),k=kind==='bul'?'bul':'ref';
+  const list=(cfg[k]||[]).filter(x=>x.from!==e.from);list.push({from:String(e.from).slice(0,10),why:String(e.why||'').slice(0,300),by:String(m.name||m.email||'').slice(0,120),at:new Date().toISOString(),d:String(e.d||'').slice(0,12000)});
+  cfg[k]=list.sort((a,b)=>String(a.from).localeCompare(String(b.from)));
+  await saveCfg(cfg,k==='bul'?'price-bulletin':'price-structure',`${k==='bul'?'نشرة أسعار الطيران والسفن':'هيكل الأسعار المرجعي'} من ${e.from} · ${e.why||''}`)}
 
 /* ---------- prices in effect ---------- */
 function prodCfg(p){return PM.cfg.products.find(x=>x.p===p)}
@@ -498,5 +504,5 @@ recPanel=function(unit){const h=__rp(unit);if(unit!==UNIT)return h;let body;
   return `<section class="panel"><h3 class="section-title">${esc(tr('هامش الربح','Profit margin'))} <small>${esc(tr('الربحية والأسعار','profitability & prices'))}</small></h3>${body}<button type="button" class="btn sm primary" data-org-go="${VIEW}" style="margin-top:8px">${esc(tr('فتح لوحة هامش الربح','Open the profit margin dashboard'))}</button></section>`+h};
 const __vod=viewOrgDuties;
 viewOrgDuties=function(el){__vod(el);const sec=el.querySelector('#od-'+UNIT+' .od-acts');if(sec&&!sec.querySelector(`[data-org-go="${VIEW}"]`))sec.insertAdjacentHTML('beforeend',`<button type="button" class="btn sm" data-org-go="${VIEW}">${esc(tr('هامش الربح','Profit margin'))}</button>`)};
-window.__pm={PM,load,agg:rows=>agg(rows),rowsAll,line,priceAt,saveBrega};
+window.__pm={PM,load,agg:rows=>agg(rows),rowsAll,line,priceAt,saveBrega,saveRef};
 })();

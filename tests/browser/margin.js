@@ -139,7 +139,28 @@ const near = (a, b) => Math.abs(a - b) <= Math.max(0.02, Math.abs(b) * 1e-6);
       const p1 = S.refPrice('بنزين ممتاز', '1s'), p2 = S.refPrice('أسطوانة 15', '6d'), p3 = S.refPrice('زيت محركات', '2');
       return bad.length ? bad.join(',') : n === 50 && p1.v === 0.14 && p1.u === 'لتر' && p2.v === 0.8949 && p2.u === 'اسطوانة' && p3 === null; });
     await page.evaluate(() => { const d = document.getElementById('dlg'); if (d.open) d.close(); }); await page.click('#view [data-brega="ref"]'); await page.waitForTimeout(300);
-    out.bregaRefDlg = await page.evaluate(() => { const d = document.querySelector('#dlg .bs-ref'); if (!d) return false; const t = d.textContent; return d.querySelectorAll('table').length === 11 && /سوق 0/.test(t) && /سوق 7/.test(t) && /6\.5503/.test(t) && /969\.25/.test(t) && /190950/.test(t) && /0\.67/.test(t); });
+    out.bregaRefDlg = await page.evaluate(() => { const d = document.querySelector('#dlg .bs-ref'); if (!d) return false; const t = d.textContent; return d.querySelectorAll('table').length === 12 && /سوق 0/.test(t) && /سوق 7/.test(t) && /6\.5503/.test(t) && /969\.25/.test(t) && /190950/.test(t) && /0\.67/.test(t); });
+    // editing the structure: a row that does not add up is refused; a valid change is saved with its effective date and leaves earlier days alone
+    const lastCfg = () => page.evaluate(() => { const l = window.__FBLOG.filter(x => x[0] === 'set' && x[1] === 'margin' && x[2] === 'prices').pop(); return l ? { ref: (l[3].ref || []).length, bul: (l[3].bul || []).length } : null; });
+    await page.click('#dlg [data-brega="ref-edit-s"]'); await page.waitForTimeout(250);
+    await page.fill('#dlg [data-rf="from"]', '2027-03-01'); await page.fill('#dlg [data-rf="why"]', 'مراسلة اختبار 1/2027'); await page.fill('#dlg [data-rf="s|2|3|4"]', '0.20');
+    await page.click('#dlg [data-brega="ref-save"]'); await page.waitForTimeout(400);
+    const refused = await page.evaluate(() => (document.getElementById('rf-err') || {}).textContent || ''); const rc0 = await lastCfg();
+    await page.fill('#dlg [data-rf="s|2|3|3"]', '0.1111'); await page.click('#dlg [data-brega="ref-save"]'); await page.waitForTimeout(800); const rc1 = await lastCfg();
+    out.bregaRefEdit = await page.evaluate(([refused, rc0, rc1]) => { const S = window.BregaShare, eq = (a, b) => Math.abs(a - b) < 1e-6;
+      const a = S.split({ pn: 'بنزين ممتاز', q: 1, u: 'لتر', amount: 0.2, ch: 'std', date: '2027-03-05' }), b = S.split({ pn: 'بنزين ممتاز', q: 1, u: 'لتر', amount: 0.15, ch: 'std', date: '2026-12-20' });
+      return /القطاع العام/.test(refused) && rc0.ref === 0 && rc1.ref === 1 && S.refPrice('بنزين ممتاز', '2', '2027-03-05').v === 0.2 && S.refPrice('بنزين ممتاز', '2', '2027-02-28').v === 0.15 && S.refPrice('بنزين ممتاز', '3', '2027-03-05').v === 0.15
+        && S.structAt('2027-03-05').from === '2027-03-01' && S.structAt('2026-12-28').base === true && eq(b.noc, 0.0611) && eq(a.brega, 0.0689) && eq(a.river, 0.02) && eq(a.noc, 0.1111)
+        && window.__FBLOG.some(x => x[0] === 'set' && x[1] === 'log' && x[3].action === 'price-structure') && !document.querySelector('#dlg [data-rf]'); }, [refused, rc0, rc1]);
+    // a new weekly bulletin: the dinar price per litre follows the dollar rate; older days still show the older bulletin
+    await page.click('#dlg [data-brega="ref-edit-b"]'); await page.waitForTimeout(250);
+    await page.fill('#dlg [data-rf="from"]', '2026-12-28'); await page.fill('#dlg [data-rf="to"]', '2027-01-03'); await page.fill('#dlg [data-rf="b|rate"]', '6.6'); await page.waitForTimeout(100);
+    const auto = await page.inputValue('#dlg [data-rf="b|0|2"]');
+    await page.click('#dlg [data-brega="ref-save"]'); await page.waitForTimeout(800); const rc2 = await lastCfg();
+    await page.fill('#rf-date', '2026-12-22'); await page.dispatchEvent('#rf-date', 'change'); await page.waitForTimeout(300);
+    out.bregaBulletinEdit = await page.evaluate(([auto, rc2]) => { const S = window.BregaShare, t = document.querySelector('#dlg .bs-ref').textContent;
+      return auto === '5.3044' && rc2.bul === 1 && rc2.ref === 1 && S.bulAt('2026-12-30').rate === 6.6 && S.bulAt('2026-12-30').to === '2027-01-03' && S.bulAt('2026-12-27').rate === 6.5503 && S.refHistory().length === 4
+        && /6\.5503/.test(t) && !/5\.3044/.test(t) && document.getElementById('rf-date').value === '2026-12-22'; }, [auto, rc2]);
     await page.evaluate(() => { const d = document.getElementById('dlg'); if (d.open) d.close(); });
     // price list import
     const pl = await page.evaluate(async () => __pmXlsx('prices', 'قائمة الأسعار', [{ 'رمز المنتج': '16291', 'اسم المنتج': 'غاز البترول المسال', 'تكلفة الوحدة': 8.5, 'السعر المحلي': 11, 'سعر الأجانب': 3.2, 'تاريخ السريان': '2026-10-01' }]));

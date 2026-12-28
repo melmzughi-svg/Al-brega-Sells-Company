@@ -79,15 +79,17 @@ function basisQty(f,x){const k=String(x.u||'').trim().toLowerCase();const q=toNu
 
 /* one invoice line: {pn, p, date, fx, ch (channel or customer name/category), amount (LYD, after discounts), litres | m3 | q+u}
    → {ok, why, qty, basis, litres, brega, river, noc, rule, channel} */
-function split(x){x=x||{};const rule=ruleAt(x.date);const amount=x.amount==null||x.amount===''?null:+x.amount;const f=family(x.pn);const ch=channelOf(x.ch);
+function split(x){x=x||{};const rule=ruleAt(x.date);const amount=x.amount==null||x.amount===''?null:+x.amount;let f=family(x.pn);const ch=channelOf(x.ch);
   if(!f||f.none)return {ok:false,why:tr('لا توجد قاعدة لهذا المنتج في تقرير المحروقات','No rule for this product in the fuel report'),rule,amount};
-  const q=basisQty(f,x);
+  f=famAt(f,x.date);const q=basisQty(f,x);
   if(q==null)return {ok:false,why:f.b==='L'?tr('الكمية ليست باللتر أو المتر المكعب أو الطن','Quantity is not in litres, m³ or tonnes'):f.b==='cyl'?tr('الكمية ليست بعدد الأسطوانات أو الكيلوغرام','Quantity is not in cylinders or kg'):tr('الكمية ليست بالكيلوغرام أو الطن','Quantity is not in kg or tonnes'),rule,amount};
   /* market 0, the company's own use: no margin and no River share, the whole value is the Corporation's */
   if(ch==='self')return {ok:true,qty:q,basis:f.b,fam:f.k,litres:f.b==='L'?q:null,amount,brega:0,river:0,noc:amount,rule,channel:ch,over:false};
   const river=x.fx?0:q*f.r;let brega;
-  if(f.b==='L'&&rule.mode==='pct'){if(amount==null)return {ok:false,why:tr('قيمة الفاتورة غير معروفة','Invoice value unknown'),rule};brega=amount*rule.v/100}
-  else{const m=f.b==='L'?rule.v:f.m;brega=q*m;if(ch==='own'&&f.n!=null&&amount!=null&&!x.fx)brega=amount-river-q*f.n}
+  /* per-litre margin: whichever was saved later decides, the share rule or a price-structure change */
+  const viaRef=f.b==='L'&&f.mL!=null&&f.vf>=rule.from;
+  if(f.b==='L'&&rule.mode==='pct'&&!viaRef){if(amount==null)return {ok:false,why:tr('قيمة الفاتورة غير معروفة','Invoice value unknown'),rule};brega=amount*rule.v/100}
+  else{const m=f.b==='L'?(viaRef?f.mL:rule.v):f.m;brega=q*m;if(ch==='own'&&f.n!=null&&amount!=null&&!x.fx)brega=amount-river-q*f.n}
   brega=r6(brega);const rv=r6(river);const noc=amount==null?null:r6(amount-brega-rv);
   return {ok:true,qty:q,basis:f.b,fam:f.k,litres:f.b==='L'?q:null,amount,brega,river:rv,noc,rule,channel:ch,over:amount!=null&&brega+rv>amount+1e-9}}
 
@@ -122,24 +124,82 @@ const REF={date:'2026-12-20',src:['مراسلة مدير عام الشؤون ا�
   notes:[['تطبق على مبيعات قطاع السفن (سوق 9)، والديزل الثقيل لسوق 6، وكيروسين Jet لسوق 5 (مراسلة مدير إدارة الحسابات العامة، إشاري 2026/139 بتاريخ 2026/12/19).','Applies to ship sales (market 9), heavy diesel for market 6 and jet kerosene for market 5 (General Accounts letter ref. 2026/139 of 2026-12-19).'],['يضاف 14 دولارًا للطن للزبائن المتعاملين بالعملة الأجنبية.','14 dollars per tonne are added for customers dealing in foreign currency.'],['يطبق 50% من السعر على الشركة الوطنية العامة للنقل البحري فقط (حساب 190950).','50% of the price applies to the General National Maritime Transport Company only (account 190950).'],['الشركات الوطنية لنقل الركاب تُعامل بالسعر المدعوم 150 درهمًا بقرار رقم 642 لسنة 2021.','National passenger carriers are charged the subsidised 150 dirhams, decision 642 of 2021.'],['سعر السوق الخارجي غير ثابت: يُحدد أسبوعيًا من نشرة Platts وسعر صرف مصرف ليبيا المركزي.','The external-market price is not fixed: set weekly from Platts and the Central Bank of Libya rate.']]}};
 const UNIT_LBL={L:['لتر','litre'],cyl:['أسطوانة','cylinder'],kg:['كيلو جرام','kg'],m3:['1000 لتر','1000 litres']};
 const famName=k=>{const f=FAM.find(x=>x.k===k);return f?tr(f.ar,f.en):k};
-function market(k){return REF.markets.find(m=>m.k===k)||REF.markets.find(m=>m.k==='6o')}
-/* the official sale price of a product in a market: {v, u} or null */
-function refPrice(pn,mk){const f=family(pn);if(!f||f.none)return null;const m=market(mk);const r=m.rows.find(x=>x[1]===f.k&&x[3]!=='m3');if(!r)return null;return {v:r[8],u:r[3]==='L'?'لتر':r[3]==='cyl'?'اسطوانة':'كغ'}}
-function refDlg(){const n4=v=>v==null?'—':(+v).toFixed(4);const B=REF.bulletin;
+const today=()=>new Date().toISOString().slice(0,10);
+const num=v=>{if(v==null||v==='')return null;const n=+String(v).replace(',','.');return isFinite(n)?n:null};
+/* Saved changes. The price structure and the weekly bulletin each keep their own effective-dated history
+   (margin/prices: `ref` and `bul`, entries {from, why, by, at, d: JSON}); REF above is what applies before the first saved entry. */
+let SV=[],BV=[];
+function parseList(l){return (Array.isArray(l)?l:[]).map(e=>{if(!e||!/^\d{4}-\d{2}-\d{2}$/.test(String(e.from||''))||typeof e.d!=='string')return null;let d=null;try{d=JSON.parse(e.d)}catch(x){}
+  return d&&typeof d==='object'?{from:e.from,why:String(e.why||''),by:String(e.by||''),at:String(e.at||''),d}:null}).filter(Boolean).sort((a,b)=>a.from.localeCompare(b.from))}
+function setRef(ref,bul){SV=parseList(ref);BV=parseList(bul)}
+const pick=(L,d)=>{const k=String(d||'9999-12-31').slice(0,10);let e=null;L.forEach(v=>{if(v.from<=k)e=v});return e};
+/* the price structure in force on day d */
+function structAt(d){const e=pick(SV,d);if(!e)return {base:true,from:REF.date,why:tr(REF.src[0],REF.src[1]),by:'',at:'',markets:REF.markets};
+  return {base:false,from:e.from,why:e.why,by:e.by,at:e.at,markets:REF.markets.map(m=>{const R=(e.d.mk||{})[m.k];return Object.assign({},m,{rows:m.rows.map((r,i)=>{const x=Array.isArray(R)&&Array.isArray(R[i])?R[i]:null;if(!x)return r;
+    const o=r.slice();for(let c=0;c<5;c++)o[4+c]=num(x[c]);if(o[7]==null)o[7]=0;if(o[8]==null)o[8]=0;return o})})})}}
+/* the weekly bulletin in force on day d (the latest one that started on or before d) */
+function bulAt(d){const e=pick(BV,d),B=REF.bulletin;if(!e)return Object.assign({base:true,why:'',by:'',at:''},B);const x=e.d;
+  return {base:false,from:e.from,to:String(x.to||''),rate:num(x.rate)||0,why:e.why,by:e.by,at:e.at,basis:null,notes:B.notes,
+    rows:B.rows.map((r,i)=>{const y=(x.rows||[])[i]||[];return [r[0],r[1],num(y[0])||0,num(y[1])||r[3],num(y[2])||0]}),airport:B.airport.map((a,i)=>[a[0],num((x.air||[])[i])||0,a[2]])}}
+function market(k,d){const M=structAt(d).markets;return M.find(m=>m.k===k)||M.find(m=>m.k==='6o')}
+/* the official sale price of a product in a market on day d: {v, u} or null */
+function refPrice(pn,mk,d){const f=family(pn);if(!f||f.none)return null;const m=market(mk,d);const r=m.rows.find(x=>x[1]===f.k&&x[3]!=='m3');if(!r)return null;return {v:r[8],u:r[3]==='L'?'لتر':r[3]==='cyl'?'اسطوانة':'كغ'}}
+/* a product family with the storage margin, River share and Corporation share of the structure in force on day d */
+function famAt(f,d){const V=structAt(d);if(V.base)return f;const row=ks=>{for(const k of ks){const m=V.markets.find(x=>x.k===k);const r=m&&m.rows.find(x=>x[1]===f.k&&x[3]!=='m3');if(r)return r}return null};
+  const a=row(['6o','2','3','7']),o=row(['4','1s','1g']);if(!a&&!o)return f;
+  return Object.assign({},f,{m:a&&a[4]!=null?a[4]:f.m,r:a?(a[6]||0):f.r,n:o?o[7]:f.n,mL:a&&a[4]!=null?a[4]:null,vf:V.from})}
+function refHistory(){const L=[];SV.forEach(e=>L.push({kind:'ref',from:e.from,why:e.why,by:e.by,at:e.at}));BV.forEach(e=>L.push({kind:'bul',from:e.from,to:String(e.d.to||''),why:e.why,by:e.by,at:e.at,rate:num(e.d.rate)}));
+  L.push({kind:'ref',from:REF.date,why:tr(REF.src[0],REF.src[1]),by:'',at:'',base:true});L.push({kind:'bul',from:REF.bulletin.from,to:REF.bulletin.to,why:'',by:'',at:'',rate:REF.bulletin.rate,base:true});
+  return L.sort((a,b)=>b.from.localeCompare(a.from))}
+
+const RS={date:'',edit:null};
+function refDlg(){const d=RS.date||today(),V=structAt(d),B=bulAt(d),E=RS.edit,ce=canEdit();const n4=v=>v==null?'—':(+v).toFixed(4);
+  const inp=(key,v,w,type)=>`<input class="rf-in" ${type==='date'?'type="date"':type==='text'?'type="text"':'inputmode="decimal"'} data-rf="${key}" value="${esc(v==null?'':String(v))}" style="width:${w||78}px">`;
+  const who=x=>x.base?'':` · ${esc(x.by||'')}${x.why?' · '+esc(x.why):''}`;
   const tbl=m=>`<h4 style="margin:14px 0 6px">${esc(tr(m.ar,m.en))}</h4><div class="tablewrap" style="max-height:none;min-height:0"><table class="sm-tbl pm-tbl"><thead><tr><th>${esc(tr('المنتج','Product'))}</th><th>${esc(tr('رمز المنتج','Code'))}</th><th>${esc(tr('التعبئة','Packaging'))}</th><th class="n">${esc(tr('هامش التخزين','Storage margin'))}</th><th class="n">${esc(tr('هامش التوزيع','Distribution margin'))}</th><th class="n">${esc(tr('النهر الصناعي','River'))}</th><th class="n">${esc(tr('المؤسسة الوطنية','Corporation'))}</th><th class="n">${esc(tr('سعر البيع د.ل','Sale price LYD'))}</th></tr></thead>
-    <tbody>${m.rows.map(r=>`<tr><td class="t-strong">${esc(r[9]?tr(r[9][0],r[9][1]):famName(r[1]))}</td><td class="num">${esc(r[0])}</td><td>${esc(tr(UNIT_LBL[r[3]][0],UNIT_LBL[r[3]][1]))} <small class="muted num">${esc(r[2])}</small></td><td class="n">${n4(r[4])}</td><td class="n">${n4(r[5])}</td><td class="n">${n4(r[6])}</td><td class="n ${r[7]<0?'pm-neg':''}">${n4(r[7])}</td><td class="n"><b>${n4(r[8])}</b></td></tr>`).join('')}</tbody></table></div>`;
-  modal(tr('هيكل الأسعار المرجعي','Reference price structure'),`<div class="bs-ref">
-   <p class="sm-note" style="margin:0 0 6px;line-height:1.8">${esc(tr(REF.src[0],REF.src[1]))}. ${esc(tr('المنتجات بضاعة أمانة من المؤسسة الوطنية للنفط، فحصة المؤسسة هي سعر التوريد. سعر البيع = هامش التخزين + هامش التوزيع + النهر الصناعي + المؤسسة الوطنية، وهامشا التخزين والتوزيع للبريقة.','Products are held on consignment from the National Oil Corporation, so its share is the supply price. Sale price = storage margin + distribution margin + River + Corporation; the storage and distribution margins are Brega’s.'))}</p>
-   ${REF.markets.map(tbl).join('')}
-   <h4 style="margin:18px 0 6px">${esc(tr(`نشرة أسعار وقود الطيران وتزويد السفن · ${B.from} إلى ${B.to}`,`Aviation and bunker price bulletin · ${B.from} to ${B.to}`))}</h4>
-   <p class="sm-note" style="margin:0 0 6px">${esc(tr(B.basis[0],B.basis[1]))} · ${esc(tr('متوسط سعر الصرف','average exchange rate'))} <b class="num">${B.rate}</b> ${esc(tr('دينار للدولار','LYD per USD'))}</p>
+    <tbody>${m.rows.map((r,i)=>`<tr><td class="t-strong">${esc(r[9]?tr(r[9][0],r[9][1]):famName(r[1]))}</td><td class="num">${esc(r[0])}</td><td>${esc(tr(UNIT_LBL[r[3]][0],UNIT_LBL[r[3]][1]))} <small class="muted num">${esc(r[2])}</small></td>${[4,5,6,7,8].map(c=>E==='s'?`<td class="n">${inp(`s|${m.k}|${i}|${c-4}`,r[c])}</td>`:`<td class="n ${c===7&&r[c]<0?'pm-neg':''}">${c===8?`<b>${n4(r[c])}</b>`:n4(r[c])}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
+  const stale=!E&&B.to&&d>B.to;
+  const bul=`<h4 style="margin:18px 0 6px">${esc(tr('نشرة أسعار وقود الطيران وتزويد السفن','Aviation and bunker price bulletin'))}${E==='b'?'':` · <span class="num">${esc(B.from)}</span> ${esc(tr('إلى','to'))} <span class="num">${esc(B.to)}</span>`}</h4>
+   ${stale?`<p class="sm-note bs-warn" style="margin:0 0 6px">${esc(tr('لا توجد نشرة مسجلة تغطي هذا التاريخ. المعروض هو آخر نشرة قبله.','No bulletin on record covers this date. Shown is the latest one before it.'))}</p>`:''}
+   ${E==='b'?`<div class="pm-set" style="flex-wrap:wrap;margin-bottom:8px"><label>${esc(tr('تسري من','From'))} ${inp('from',d>B.to?d:B.from,150,'date')}</label><label>${esc(tr('إلى','To'))} ${inp('to',d>B.to?'':B.to,150,'date')}</label><label>${esc(tr('سعر صرف الدولار (دينار)','Dollar rate (LYD)'))} ${inp('b|rate',B.rate,90)}</label><label style="flex:1 1 220px">${esc(tr('المرجع أو الملاحظة','Reference or note'))} ${inp('why','',220,'text')}</label></div>`
+     :`<p class="sm-note" style="margin:0 0 6px">${B.basis?esc(tr(B.basis[0],B.basis[1]))+' · ':''}${esc(tr('متوسط سعر صرف الدولار','average dollar rate'))} <b class="num">${B.rate}</b> ${esc(tr('دينار','LYD'))}${who(B)}</p>`}
    <div class="tablewrap" style="max-height:none;min-height:0"><table class="sm-tbl pm-tbl"><thead><tr><th>${esc(tr('المنتج','Product'))}</th><th>${esc(tr('رمز المنتج','Code'))}</th><th class="n">${esc(tr('دولار للطن','USD per tonne'))}</th><th class="n">${esc(tr('لتر في الطن','Litres per tonne'))}</th><th class="n">${esc(tr('دينار للتر','LYD per litre'))}</th></tr></thead>
-    <tbody>${B.rows.map(r=>`<tr><td class="t-strong">${esc(tr(r[1][0],r[1][1]))}</td><td class="num">${esc(r[0])}</td><td class="n">${r[2].toFixed(2)}</td><td class="n">${r[3]}</td><td class="n"><b>${r[4].toFixed(4)}</b></td></tr>`).join('')}</tbody></table></div>
+    <tbody>${B.rows.map((r,i)=>`<tr><td class="t-strong">${esc(tr(r[1][0],r[1][1]))}</td><td class="num">${esc(r[0])}</td>${E==='b'?`<td class="n">${inp(`b|${i}|0`,r[2])}</td><td class="n">${inp(`b|${i}|1`,r[3])}</td><td class="n">${inp(`b|${i}|2`,r[4])}</td>`:`<td class="n">${(+r[2]).toFixed(2)}</td><td class="n">${r[3]}</td><td class="n"><b>${(+r[4]).toFixed(4)}</b></td>`}</tr>`).join('')}</tbody></table></div>
+   ${E==='b'?`<p class="sm-note" style="margin:6px 0 0">${esc(tr('سعر اللتر بالدينار يُحسب تلقائيًا من سعر الطن وسعر الصرف ومعامل التحويل، ويمكن تصحيحه يدويًا ليطابق النشرة.','The LYD-per-litre price is worked out from the tonne price, the rate and the conversion factor; correct it by hand to match the bulletin if needed.'))}</p>`:''}
    <h4 style="margin:14px 0 6px">${esc(tr('أسعار كيروسين جيت بمستودعات المطارات (للتر)','Jet kerosene prices at airport depots (per litre)'))}</h4>
-   <div class="tablewrap" style="max-height:none;min-height:0"><table class="sm-tbl pm-tbl"><tbody>${B.airport.map(a=>`<tr><td>${esc(tr(a[0][0],a[0][1]))}</td><td class="n"><b>${a[1]}</b> ${esc(a[2]==='USD'?tr('دولار','USD'):tr('د.ل','LYD'))}</td></tr>`).join('')}</tbody></table></div>
-   <ul class="pm-def" style="margin-top:10px">${B.notes.map(x=>`<li>${esc(tr(x[0],x[1]))}</li>`).join('')}</ul>
-   <p class="sm-note" style="margin:10px 0 0">${esc(tr('النشرة أسبوعية: هذه أرقام الأسبوع المذكور أعلاه، وتُحدَّث عند وصول نشرة جديدة.','The bulletin is weekly: these are the figures of the week above, updated when a new bulletin arrives.'))}</p></div>`,
-   `<button type="button" class="btn" data-brega="calc">${esc(tr('حاسبة حصص الفاتورة','Invoice shares calculator'))}</button><button type="button" class="btn" data-brega="ref-print">${esc(tr('طباعة','Print'))}</button><button type="button" class="btn primary" data-act="close-dlg">${esc(tr('إغلاق','Close'))}</button>`)}
+   <div class="tablewrap" style="max-height:none;min-height:0"><table class="sm-tbl pm-tbl"><tbody>${B.airport.map((a,i)=>`<tr><td>${esc(tr(a[0][0],a[0][1]))}</td><td class="n">${E==='b'?inp(`a|${i}`,a[1]):`<b>${a[1]}</b>`} ${esc(a[2]==='USD'?tr('دولار','USD'):tr('د.ل','LYD'))}</td></tr>`).join('')}</tbody></table></div>
+   ${E?'':`<ul class="pm-def" style="margin-top:10px">${B.notes.map(x=>`<li>${esc(tr(x[0],x[1]))}</li>`).join('')}</ul>`}`;
+  const H=refHistory();
+  const hist=`<h4 style="margin:18px 0 6px">${esc(tr('سجل التغييرات','Change history'))}</h4><div class="tablewrap" style="max-height:260px;min-height:0"><table class="sm-tbl pm-tbl"><thead><tr><th>${esc(tr('يسري من','In force from'))}</th><th>${esc(tr('النوع','Kind'))}</th><th>${esc(tr('المرجع أو السبب','Reference or reason'))}</th><th>${esc(tr('بواسطة','By'))}</th><th></th></tr></thead>
+    <tbody>${H.map(h=>`<tr><td class="num">${esc(h.from)}${h.kind==='bul'&&h.to?` ← ${esc(h.to)}`:''}</td><td>${esc(h.kind==='bul'?tr('نشرة أسبوعية','Weekly bulletin'):tr('هيكل الأسعار','Price structure'))}${h.kind==='bul'&&h.rate?` · <span class="num">${h.rate}</span>`:''}</td><td style="white-space:normal;min-width:180px">${esc(h.why||'')}</td><td>${esc(h.by||(h.base?tr('الأساس','Baseline'):''))}</td><td><button type="button" class="btn sm ghost" data-brega="ref-go" data-d="${esc(h.from)}">${esc(tr('عرض','View'))}</button></td></tr>`).join('')}</tbody></table></div>`;
+  const head=E==='s'?`<div class="pm-set" style="flex-wrap:wrap;margin-bottom:4px"><label>${esc(tr('يسري التغيير من تاريخ','Change in force from'))} ${inp('from',today(),150,'date')}</label><label style="flex:1 1 260px">${esc(tr('مرجع التغيير أو سببه','Reference or reason'))} ${inp('why','',260,'text')}</label></div><p class="sm-note" style="margin:0 0 4px">${esc(tr('عدّل الأرقام التي تغيّرت فقط. في كل صف: هامش التخزين + هامش التوزيع + النهر + المؤسسة = سعر البيع. الحسابات قبل تاريخ السريان تبقى على الأسعار السابقة.','Change only the figures that moved. In each row: storage + distribution + River + Corporation = sale price. Calculations before the effective date keep the earlier prices.'))}</p>`
+    :E==='b'?'':`<div class="pm-set" style="flex-wrap:wrap;margin-bottom:6px"><label>${esc(tr('الأسعار في تاريخ','Prices on'))} <input type="date" id="rf-date" value="${esc(d)}"></label><span class="sm-note">${esc(tr('هيكل الأسعار الساري من','Price structure in force from'))} <b class="num">${esc(V.from)}</b>${who(V)}</span></div>
+   <p class="sm-note" style="margin:0 0 6px;line-height:1.8">${V.base?esc(tr(REF.src[0],REF.src[1]))+'. ':''}${esc(tr('المنتجات بضاعة أمانة من المؤسسة الوطنية للنفط، فحصة المؤسسة هي سعر التوريد. سعر البيع = هامش التخزين + هامش التوزيع + النهر الصناعي + المؤسسة الوطنية، وهامشا التخزين والتوزيع للبريقة.','Products are held on consignment from the National Oil Corporation, so its share is the supply price. Sale price = storage margin + distribution margin + River + Corporation; the storage and distribution margins are Brega’s.'))}</p>`;
+  modal(E==='s'?tr('تعديل هيكل الأسعار','Edit the price structure'):E==='b'?tr('نشرة أسعار أسبوعية','Weekly price bulletin'):tr('هيكل الأسعار المرجعي','Reference price structure'),
+   `<div class="bs-ref">${head}${E==='b'?'':V.markets.map(tbl).join('')}${E==='s'?'':bul}${E?'<p id="rf-err" class="sm-note bs-warn" style="margin:10px 0 0" role="alert"></p>':hist}</div>`,
+   E?`<button type="button" class="btn" data-brega="ref-cancel">${esc(tr('إلغاء','Cancel'))}</button><button type="button" class="btn primary" data-brega="ref-save">${esc(tr('حفظ التغيير','Save the change'))}</button>`
+    :`<button type="button" class="btn" data-brega="calc">${esc(tr('حاسبة حصص الفاتورة','Invoice shares calculator'))}</button>${ce?`<button type="button" class="btn" data-brega="ref-edit-s">${esc(tr('تعديل هيكل الأسعار','Edit the price structure'))}</button><button type="button" class="btn" data-brega="ref-edit-b">${esc(tr('نشرة أسبوعية جديدة','New weekly bulletin'))}</button>`:''}<button type="button" class="btn" data-brega="ref-print">${esc(tr('طباعة','Print'))}</button><button type="button" class="btn primary" data-act="close-dlg">${esc(tr('إغلاق','Close'))}</button>`)}
+async function saveRef(){const D=document.getElementById('dlg'),g=k=>{const e=D.querySelector(`[data-rf="${k}"]`);return e?String(e.value).trim():''};
+  const err=t=>{const e=document.getElementById('rf-err');if(e){e.textContent=t;e.scrollIntoView({block:'nearest'})}};const from=g('from'),why=g('why'),isD=s=>/^\d{4}-\d{2}-\d{2}$/.test(s);
+  if(!isD(from))return err(tr('حدّد تاريخ السريان.','Set the effective date.'));
+  if(!window.__pm||!window.__pm.saveRef)return err(tr('تعذر الحفظ.','Could not save.'));
+  let kind,d;
+  if(RS.edit==='s'){if(!why)return err(tr('اكتب مرجع التغيير أو سببه (رقم المراسلة مثلًا).','Enter the reference or reason of the change (the letter number, for example).'));
+    const V=structAt(RS.date||today()),mk={},bad=[];
+    V.markets.forEach(m=>{mk[m.k]=m.rows.map((r,i)=>{const x=[0,1,2,3,4].map(c=>num(g(`s|${m.k}|${i}|${c}`)));const nm=`${tr(m.ar,m.en)}: ${r[9]?tr(r[9][0],r[9][1]):famName(r[1])}`;
+      if(x[3]==null||x[4]==null||x[4]<0||Math.abs((x[0]||0)+(x[1]||0)+(x[2]||0)+x[3]-x[4])>0.00015)bad.push(nm);return x})});
+    if(bad.length)return err(tr('المجموع لا يساوي سعر البيع في: ','The parts do not add up to the sale price in: ')+bad.slice(0,4).join(tr('، ',', '))+(bad.length>4?` (+${bad.length-4})`:''));
+    kind='ref';d={mk}}
+  else{const to=g('to'),rate=num(g('b|rate'));if(!isD(to)||to<from)return err(tr('حدّد نهاية فترة النشرة.','Set the end of the bulletin period.'));if(!(rate>0))return err(tr('أدخل سعر صرف الدولار.','Enter the dollar rate.'));
+    const rows=REF.bulletin.rows.map((r,i)=>[0,1,2].map(c=>num(g(`b|${i}|${c}`))));if(rows.some(r=>r.some(v=>v==null||v<=0)))return err(tr('أكمل أسعار النشرة.','Complete the bulletin prices.'));
+    const air=REF.bulletin.airport.map((a,i)=>num(g(`a|${i}`)));if(air.some(v=>v==null||v<0))return err(tr('أكمل أسعار المطارات.','Complete the airport prices.'));
+    kind='bul';d={to,rate,rows,air}}
+  try{await window.__pm.saveRef(kind,{from,why,d:JSON.stringify(d)})}catch(e){return err(tr('تعذر الحفظ: ','Could not save: ')+(e&&e.message||e))}
+  RS.edit=null;RS.date=from>today()?from:today();refDlg();if(typeof toast==='function')toast(tr('حُفظ التغيير','Change saved'))}
+/* while a bulletin is typed in, the LYD-per-litre price follows the tonne price, the rate and the conversion factor */
+function bulAuto(el){const k=el.dataset.rf||'';const m=/^b\|(\d)\|([01])$/.exec(k);const D=document.getElementById('dlg');const v=q=>{const e=D.querySelector(`[data-rf="${q}"]`);return e?num(e.value):null};
+  const one=i=>{const u=v(`b|${i}|0`),l=v(`b|${i}|1`),r=v('b|rate'),o=D.querySelector(`[data-rf="b|${i}|2"]`);if(o&&u>0&&l>0&&r>0)o.value=(Math.round(u*r/l*1e4)/1e4).toFixed(4)};
+  if(m)one(+m[1]);else if(k==='b|rate')REF.bulletin.rows.forEach((r,i)=>one(i))}
 
 /* ---------- the invoice calculator ---------- */
 const ST={lines:[{pn:'',q:'',u:'لتر',price:'',amt:''}],date:'',mk:'6o',fx:false};
@@ -150,7 +210,7 @@ const BAS={L:['لتر','litres'],cyl:['أسطوانة','cylinders'],kg:['كغ','
 function prodList(){try{const P=window.__pm&&window.__pm.PM;const list=(P&&P.cfg&&P.cfg.products)||[];return list.map(x=>({pn:x.pn||x.p,p:x.p,u:x.u||''}))}catch(e){return []}}
 function priceFor(pn){try{const P=window.__pm;if(!P)return null;const x=(P.PM.cfg.products||[]).find(y=>(y.pn||y.p)===pn);if(!x)return null;const e=P.priceAt(x.p,ST.date||new Date().toISOString().slice(0,10));return e&&e.loc!=null?{v:+e.loc,u:x.u==='م³'||!x.u?'م³':x.u}:null}catch(e){return null}}
 function lineOf(l){const q=toNum(l.q),pr=toNum(l.price),am=toNum(l.amt);const amount=am!=null?am:(q!=null&&pr!=null?q*pr:null);
-  return {pn:l.pn,date:ST.date||new Date().toISOString().slice(0,10),q,u:l.u,amount,fx:!!ST.fx,ch:market(ST.mk).ch}}
+  return {pn:l.pn,date:ST.date||new Date().toISOString().slice(0,10),q,u:l.u,amount,fx:!!ST.fx,ch:market(ST.mk,ST.date||today()).ch}}
 function calcBody(){const r=ruleAt(ST.date||undefined);const names=prodList().map(x=>x.pn).concat(FAM.filter(f=>!f.none).map(f=>tr(f.ar,f.en)));
   const rows=ST.lines.map((l,i)=>`<tr data-bs-row="${i}">
     <td><input type="text" list="bs-prods" data-bs-k="pn" value="${esc(l.pn)}" placeholder="${esc(tr('بنزين، ديزل، أسطوانة 11…','Gasoline, diesel, cylinder 11…'))}" aria-label="${esc(tr('المنتج','Product'))}"></td>
@@ -207,6 +267,7 @@ async function saveRule(btn){const msg=document.getElementById('bs-msg');const m
   catch(err){btn.disabled=false;bad(err&&err.code==='permission-denied'?tr('لا تملك صلاحية الحفظ','You are not allowed to save'):tr('تعذّر الحفظ: ','Could not save: ')+((err&&err.message)||''))}}
 
 (function(){const st=document.createElement('style');st.textContent=`@media print{body:has(#dlg[open] .bs-ref)>*:not(#dlg){display:none!important}#dlg[open]:has(.bs-ref){position:static;width:auto;max-width:none;max-height:none;height:auto;border:0;box-shadow:none;overflow:visible}#dlg[open]:has(.bs-ref) .tablewrap{overflow:visible}#dlg[open]:has(.bs-ref) button{display:none!important}.bs-ref h4,.bs-ref tr{break-inside:avoid;break-after:auto}}
+.bs-ref .rf-in{padding:4px 6px;border:1px solid var(--line,#cbd5e1);border-radius:6px;background:var(--card,#fff);color:inherit;font:inherit;text-align:center;direction:ltr}.bs-ref input[type=date]{direction:ltr}
 
 .bs-tbl input,.bs-tbl select,.bs-date input{height:32px;border:1px solid var(--line);border-radius:7px;background:var(--surface);color:var(--ink);font:inherit;padding-inline:6px;min-width:0;width:100%}
 .bs-tbl input[type=number]{width:110px;text-align:end;font-variant-numeric:tabular-nums}.bs-tbl td{vertical-align:middle}
@@ -219,17 +280,21 @@ document.addEventListener('click',e=>{const a=e.target.closest&&e.target.closest
   if(act==='add'){ST.lines.push({pn:'',q:'',u:'لتر',price:'',amt:''});openCalc();return}
   if(act==='del'){const i=+a.dataset.i;if(ST.lines.length>1)ST.lines.splice(i,1);openCalc();return}
   if(act==='rule'){ruleDlg();return}
-  if(act==='ref'){refDlg();return}
+  if(act==='ref'){RS.edit=null;refDlg();return}
+  if(act==='ref-edit-s'||act==='ref-edit-b'){if(!canEdit())return;RS.edit=act==='ref-edit-s'?'s':'b';refDlg();return}
+  if(act==='ref-cancel'){RS.edit=null;refDlg();return}
+  if(act==='ref-save'){saveRef();return}
+  if(act==='ref-go'){RS.date=a.dataset.d>today()?a.dataset.d:(a.dataset.d||today());RS.edit=null;refDlg();return}
   if(act==='ref-print'){try{window.print()}catch(e2){}return}
   if(act==='save-rule'){saveRule(a);return}
   if(act==='copy'){const ls=ST.lines.map(lineOf),T=total(ls);const t=tr(`حصة شركة البريقة: ${q2(T.brega)} د.ل\nحصة النهر الصناعي: ${q2(T.river)} د.ل\nحصة المؤسسة الوطنية للنفط: ${q2(T.noc)} د.ل\nقيمة الفاتورة: ${q2(T.amount)} د.ل`,
     `Brega share: ${q2(T.brega)} LYD\nGreat Man-Made River share: ${q2(T.river)} LYD\nNational Oil Corporation share: ${q2(T.noc)} LYD\nInvoice value: ${q2(T.amount)} LYD`);
     try{navigator.clipboard.writeText(t).then(()=>{if(typeof toast==='function')toast(tr('نُسخت النتيجة','Copied'))})}catch(e2){}return}});
-const onEdit=e=>{const el=e.target;if(!el.closest)return;if(el.id==='bs-date'){ST.date=el.value;refreshOut();return}if(el.id==='bs-mk'){ST.mk=el.value;refreshOut();return}if(el.id==='bs-fx'){ST.fx=el.checked;refreshOut();return}
+const onEdit=e=>{const el=e.target;if(!el.closest)return;if(el.id==='rf-date'){if(e.type==='change'&&/^\d{4}-\d{2}-\d{2}$/.test(el.value)){RS.date=el.value;refDlg()}return}if(el.dataset&&el.dataset.rf){if(e.type==='input'&&RS.edit==='b')bulAuto(el);return}if(el.id==='bs-date'){ST.date=el.value;refreshOut();return}if(el.id==='bs-mk'){ST.mk=el.value;refreshOut();return}if(el.id==='bs-fx'){ST.fx=el.checked;refreshOut();return}
   const k=el.dataset&&el.dataset.bsK;if(!k)return;const tr0=el.closest('[data-bs-row]');if(!tr0)return;const l=ST.lines[+tr0.dataset.bsRow];if(!l)return;l[k]=el.value;
-  if(k==='pn'&&e.type==='change'&&!l.price){const p=refPrice(l.pn,ST.mk)||priceFor(l.pn);if(p){if(p.u!=='م³'){l.u=p.u;const us0=tr0.querySelector('[data-bs-k="u"]');if(us0)us0.value=p.u}const row=tr0.querySelector('[data-bs-k="price"]'),us=tr0.querySelector('[data-bs-k="u"]');if(p.u==='م³'){l.u='م³';if(us)us.value='م³'}l.price=String(p.v);if(row)row.value=l.price}}
+  if(k==='pn'&&e.type==='change'&&!l.price){const p=refPrice(l.pn,ST.mk,ST.date||today())||priceFor(l.pn);if(p){if(p.u!=='م³'){l.u=p.u;const us0=tr0.querySelector('[data-bs-k="u"]');if(us0)us0.value=p.u}const row=tr0.querySelector('[data-bs-k="price"]'),us=tr0.querySelector('[data-bs-k="u"]');if(p.u==='م³'){l.u='م³';if(us)us.value='م³'}l.price=String(p.v);if(row)row.value=l.price}}
   refreshOut()};
 document.addEventListener('input',onEdit);document.addEventListener('change',onEdit);
 
-window.BregaShare={DEFAULT,FAM,REF,refPrice,openRef:refDlg,setRules,rules,ruleAt,current,family,isJet,channelOf,litresOf,split,total,label,openCalc,_st:ST};
+window.BregaShare={DEFAULT,FAM,REF,refPrice,setRef,structAt,bulAt,refHistory,openRef:refDlg,setRules,rules,ruleAt,current,family,isJet,channelOf,litresOf,split,total,label,openCalc,_st:ST};
 })();
